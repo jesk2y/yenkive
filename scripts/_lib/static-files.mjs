@@ -1,0 +1,85 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { getMimeType } from "./mime.mjs";
+
+export function safeResolve(baseDir, relPath) {
+  const normalized = path.normalize(relPath).replace(/^([/\\])+/, "");
+  const resolved = path.resolve(baseDir, normalized);
+  return resolved.startsWith(baseDir) ? resolved : null;
+}
+
+async function statFile(filePath) {
+  try {
+    const stat = await fsp.stat(filePath);
+    return stat.isFile() ? stat : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseRange(rangeHeader, size) {
+  const match = String(rangeHeader || "").match(/^bytes=(\d*)-(\d*)$/);
+  if (!match) return null;
+
+  const start = match[1] ? Number(match[1]) : 0;
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start <= end && start < size ? { start, end } : null;
+}
+
+export async function serveFile(req, res, filePath, statusCode = 200) {
+  const stat = await fsp.stat(filePath);
+  const range = statusCode === 200 ? parseRange(req.headers?.range, stat.size) : null;
+
+  res.setHeader("Content-Type", getMimeType(filePath));
+  res.setHeader("Accept-Ranges", "bytes");
+
+  if (range) {
+    res.statusCode = 206;
+    res.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${stat.size}`);
+    res.setHeader("Content-Length", range.end - range.start + 1);
+    fs.createReadStream(filePath, range).pipe(res);
+    return;
+  }
+
+  res.statusCode = statusCode;
+  res.setHeader("Content-Length", stat.size);
+  fs.createReadStream(filePath).pipe(res);
+}
+
+export async function serveFileIfExists(req, res, filePath, statusCode = 200) {
+  if (!filePath || !(await statFile(filePath))) return false;
+  await serveFile(req, res, filePath, statusCode);
+  return true;
+}
+
+const SPA_ROUTE_PATTERNS = [
+  /^\/sns\/instagram\/reels\/[^/]+\/?$/i,
+  /^\/sns\/instagram\/[^/]+\/?$/i,
+  /^\/sns\/rednote\/[^/]+\/?$/i,
+  /^\/sns\/[^/]+\/?$/i,
+  /^\/photos\/[^/]+\/?$/i,
+  /^\/videos\/[^/]+\/?$/i,
+];
+
+export function isSpaFallbackRoute(pathname) {
+  const clean = decodeURIComponent(pathname || "/");
+  // 확장자가 있는 정적 리소스 요청은 SPA fallback 대상이 아님
+  const lastSeg = clean.replace(/\/+$/, "").split("/").pop() || "";
+  if (/\.[a-z0-9]{1,8}$/i.test(lastSeg)) return false;
+  return SPA_ROUTE_PATTERNS.some((re) => re.test(clean));
+}
+
+export async function resolveStaticFile(siteDir, pathname) {
+  const clean = decodeURIComponent(pathname || "/");
+  const stripped = clean.replace(/^\/+|\/+$/g, "");
+  const candidates = stripped
+    ? [stripped, `${stripped}.html`, path.join(stripped, "index.html")]
+    : ["index.html"];
+
+  for (const rel of candidates) {
+    const full = safeResolve(siteDir, rel);
+    if (full && (await statFile(full))) return full;
+  }
+  return null;
+}

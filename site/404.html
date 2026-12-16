@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f3f4" />
+    <title>404 · yen.kive</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="wa-topbar">
+          <a href="/" class="wa-brand-mini">
+            <img
+              class="wa-brand-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="18"
+              height="18"
+            />
+            <span>~2026</span>
+          </a>
+
+          <div class="wa-topbar-actions">
+            <a href="/login" class="topbar-link topbar-add-btn" aria-label="로그인" title="로그인">+</a>
+          </div>
+        </div>
+      </header>
+
+      <main class="wa-main error-main">
+        <section class="error-stage" aria-labelledby="error-heading">
+          <p id="error-heading" class="error-message">페이지를 찾을 수 없습니다</p>
+          <div class="error-actions">
+            <a href="/" class="btn btn-primary btn-sm error-btn">홈</a>
+            <button type="button" id="error-back-btn" class="btn btn-sm error-btn">이전 페이지</button>
+          </div>
+        </section>
+      </main>
+
+      <nav class="wa-tabbar" aria-label="메인 메뉴">
+        <a href="/" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5 12 3l9 7.5" />
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+            </svg>
+          </span>
+          <span class="tab-label">Home</span>
+        </a>
+
+        <a href="/?route=/sns" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+            </svg>
+          </span>
+          <span class="tab-label">Sns</span>
+        </a>
+
+        <a href="/?route=/photos" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </span>
+          <span class="tab-label">Photos</span>
+        </a>
+
+        <a href="/?route=/videos" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="5" width="15" height="14" rx="2" />
+              <path d="m17 10 5-3v10l-5-3Z" />
+            </svg>
+          </span>
+          <span class="tab-label">Videos</span>
+        </a>
+
+        <a href="/?route=/musics" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          </span>
+          <span class="tab-label">Musics</span>
+        </a>
+      </nav>
+    </div>
+
+    <script>
+      (function () {
+        document.addEventListener("contextmenu", function (e) {
+          if (e.target && e.target.closest && e.target.closest("input, textarea")) {
+            return;
+          }
+          e.preventDefault();
+        });
+        document.addEventListener("selectstart", function (e) {
+          if (e.target && e.target.closest && e.target.closest("input, textarea, select")) {
+            return;
+          }
+          e.preventDefault();
+        });
+
+        var backBtn = document.getElementById("error-back-btn");
+        if (backBtn) {
+          backBtn.addEventListener("click", function () {
+            if (window.history.length > 1) {
+              window.history.back();
+            } else {
+              window.location.href = "/";
+            }
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

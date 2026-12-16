@@ -1,0 +1,20 @@
+{
+  "name": "yenkive-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "sync:r2": "node scripts/sync-r2.mjs",
+    "sync:db": "node scripts/sync-db.mjs",
+    "thumbnails:r2": "node scripts/generate-thumbnails.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@neondatabase/serverless": "^0.10.4",
+    "music-metadata": "^13.2.2",
+    "sharp": "^0.33.5"
+  }
+}

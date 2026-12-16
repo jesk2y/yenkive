@@ -1,0 +1,8 @@
+.naru-dev
+.local-data
+r2-upload
+site/_naru
+tools
+*.lnk
+GEMINI.md
+DEPLOY_VERCEL.md

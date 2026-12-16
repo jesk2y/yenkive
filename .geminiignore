@@ -1,0 +1,11 @@
+﻿node_modules/
+.git/
+*.json
+!package.json
+public/uploads/
+public/images/
+*.png
+*.jpg
+*.mp4
+*.mov
+*.mp3

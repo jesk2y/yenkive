@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "site",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "redirects": [
+    { "source": "/login.html", "destination": "/login", "permanent": true },
+    { "source": "/admin.html", "destination": "/admin", "permanent": true }
+  ],
+  "rewrites": [
+    { "source": "/admin", "destination": "/login/index.html" },
+    { "source": "/sns/instagram/reels/:reelId", "destination": "/index.html" },
+    { "source": "/sns/instagram/:postId", "destination": "/index.html" },
+    { "source": "/sns/rednote/:noteId", "destination": "/index.html" },
+    { "source": "/sns/:platform", "destination": "/index.html" },
+    { "source": "/photos/:album", "destination": "/index.html" },
+    { "source": "/videos/:section", "destination": "/index.html" }
+  ]
+}

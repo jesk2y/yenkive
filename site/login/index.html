@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f3f4" />
+    <title>로그인 · yen.kive</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="wa-topbar">
+          <a href="/" class="wa-brand-mini">
+            <img
+              class="wa-brand-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="18"
+              height="18"
+            />
+            <span id="site-title">~2026</span>
+          </a>
+
+          <div class="wa-topbar-actions">
+            <a href="/" class="topbar-link">← 홈</a>
+          </div>
+        </div>
+
+        <div class="wa-appbar has-center-title">
+          <div class="wa-appbar-left">
+            <a href="/" class="icon-btn" aria-label="돌아가기">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+            </a>
+          </div>
+
+          <div class="wa-appbar-center">
+            <h1 class="wa-page-title" id="admin-page-title">로그인</h1>
+          </div>
+
+          <div class="wa-appbar-actions">
+            <button type="button" id="logout-btn" class="btn btn-header btn-sm" hidden>로그아웃</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="wa-main admin-main">
+        <!-- 비로그인 상태: 일반 로그인 화면 -->
+        <section id="login-page" class="login-page" hidden>
+          <div class="login-card">
+            <form id="login-form" class="login-form" novalidate>
+              <div class="login-field">
+                <label for="login-id" class="login-label">아이디</label>
+                <input
+                  id="login-id"
+                  class="login-input"
+                  type="text"
+                  placeholder="아이디를 입력하세요"
+                  autocomplete="username"
+                  autofocus
+                  required
+                />
+              </div>
+
+              <div class="login-field">
+                <label for="login-pw" class="login-label">비밀번호</label>
+                <input
+                  id="login-pw"
+                  class="login-input"
+                  type="password"
+                  placeholder="비밀번호를 입력하세요"
+                  autocomplete="current-password"
+                  required
+                />
+              </div>
+
+              <p id="gate-notice" class="login-notice" hidden></p>
+
+              <button type="submit" id="gate-login-btn" class="btn btn-primary login-submit-btn">
+                로그인
+              </button>
+            </form>
+
+            <a href="/" class="login-back-link">홈으로 돌아가기</a>
+          </div>
+        </section>
+
+        <!-- 로그인 완료 후에만 표시되는 관리 영역 -->
+        <div id="admin-workspace" hidden>
+          <div id="admin-banner" class="notice-banner" hidden></div>
+
+          <!-- 관리 메인 허브: 3개 작업 선택 -->
+          <section id="admin-hub-view" class="admin-hub">
+            <button type="button" class="admin-hub-btn" data-admin-mode="write">
+              <span class="admin-hub-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </span>
+              <span class="admin-hub-label">글 작성</span>
+              <span class="admin-hub-chevron" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="admin-hub-btn" data-admin-mode="menus">
+              <span class="admin-hub-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="18" x2="20" y2="18" />
+                </svg>
+              </span>
+              <span class="admin-hub-label">메뉴 변경 · 삭제</span>
+              <span class="admin-hub-chevron" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="admin-hub-btn" data-admin-mode="manage">
+              <span class="admin-hub-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 2v6h6M8 13h8M8 17h5" />
+                </svg>
+              </span>
+              <span class="admin-hub-label">글 수정 · 삭제</span>
+              <span class="admin-hub-chevron" aria-hidden="true">›</span>
+            </button>
+          </section>
+
+          <!-- 작업 1: 글 작성 / 수정 -->
+          <div id="admin-write-view" class="admin-layout" hidden>
+            <div class="admin-sub-bar">
+              <button type="button" class="btn btn-sm" data-back-hub="1">‹ 관리 메뉴</button>
+              <span class="admin-sub-bar-title" id="write-view-title">글 작성</span>
+            </div>
+
+            <!-- STEP 1: 업로드 채널 선택 -->
+            <section id="channel-picker-panel" class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">어느 채널에 업로드할까요?</h2>
+              </div>
+
+              <div id="channel-picker-grid" class="channel-picker-grid"></div>
+            </section>
+
+            <!-- STEP 2: 선택된 채널 전용 입력 양식 -->
+            <section id="editor-panel" class="panel" hidden>
+              <div class="selected-channel-bar">
+                <div class="selected-channel-info">
+                  <span id="selected-channel-badge" class="selected-channel-badge">Instagram 업로드</span>
+                </div>
+                <button type="button" id="change-channel-btn" class="btn btn-sm">‹ 채널 변경</button>
+              </div>
+
+              <div class="panel-header">
+                <h2 class="panel-title" id="form-heading">새 게시물 작성</h2>
+                <button type="button" id="reset-form-btn" class="btn btn-sm" hidden>새 글 작성</button>
+              </div>
+
+              <form id="item-form" class="form-grid" novalidate>
+                <!-- 채널별 하위 분류 선택 -->
+                <div class="field" data-field="ig-kind" hidden>
+                  <label for="f-ig-kind">게시 위치 *</label>
+                  <select id="f-ig-kind" class="select">
+                    <option value="feed">피드 게시물 (n×3 격자)</option>
+                    <option value="reels">릴스 (YouTube Shorts / 영상)</option>
+                    <option value="channel">🦋 채널 (채팅형 로그)</option>
+                    <option value="highlight-2026">2026 하이라이트 스토리</option>
+                    <option value="highlight-2025">2025 하이라이트 스토리</option>
+                    <option value="highlight-__new__">+ 새 하이라이트 만들기</option>
+                  </select>
+
+                  <div id="ig-new-highlight-wrap" class="ig-new-highlight-wrap" hidden>
+                    <input
+                      id="f-ig-new-highlight"
+                      class="input"
+                      type="text"
+                      placeholder="새 하이라이트 이름을 입력하세요 (예: 2026-2, Japan)"
+                    />
+                  </div>
+
+                  <div id="ig-highlight-limit-alert" class="ig-highlight-limit-alert" hidden role="alert">
+                    <p id="ig-highlight-limit-text" class="ig-highlight-limit-text"></p>
+                    <button type="button" id="ig-create-new-highlight-btn" class="btn btn-primary btn-sm">
+                      + 새 하이라이트 만들기
+                    </button>
+                  </div>
+                </div>
+
+                <div class="field" data-field="ig-channel-kind" hidden>
+                  <label for="f-ig-channel-kind">🦋 채널 유형 *</label>
+                  <select id="f-ig-channel-kind" class="select">
+                    <option value="text">말풍선 (텍스트)</option>
+                    <option value="photo">사진</option>
+                    <option value="video">영상</option>
+                  </select>
+                </div>
+
+                <div class="field" data-field="ig-music" hidden>
+                  <label>배경 음악 (선택 · 텍스트 표시용)</label>
+                  <div class="form-row-2">
+                    <input
+                      id="f-music-artist"
+                      class="input"
+                      type="text"
+                      placeholder="뮤지션 (예: YEN)"
+                    />
+                    <input
+                      id="f-music-title"
+                      class="input"
+                      type="text"
+                      placeholder="음악 제목 (예: Blue Butterfly)"
+                    />
+                  </div>
+                </div>
+
+                <div class="field" data-field="setlog-kind" hidden>
+                  <label for="f-setlog-kind">로그 유형 *</label>
+                  <select id="f-setlog-kind" class="select">
+                    <option value="text">텍스트 말풍선</option>
+                    <option value="video">2초 클립</option>
+                  </select>
+                </div>
+
+                <div class="field" data-field="photo-album" hidden>
+                  <label for="f-photo-album">앨범 선택 *</label>
+                  <select id="f-photo-album" class="select">
+                    <option value="Selfie">Selfie</option>
+                    <option value="Portrait">Portrait</option>
+                  </select>
+                </div>
+
+                <div class="field" data-field="video-section" hidden>
+                  <label for="f-video-section">영상 분류 *</label>
+                  <select id="f-video-section" class="select">
+                    <option value="lives">lives</option>
+                    <option value="mv">mv</option>
+                    <option value="etc">etc</option>
+                  </select>
+                </div>
+
+                <div class="field" data-field="custom-sub" hidden>
+                  <label for="f-custom-sub">소메뉴 선택 (선택)</label>
+                  <select id="f-custom-sub" class="select"></select>
+                </div>
+
+                <!-- 제목 -->
+                <div class="field" data-field="title">
+                  <label for="f-title" id="l-title">제목 *</label>
+                  <input id="f-title" class="input" type="text" placeholder="제목을 입력하세요" />
+                </div>
+
+                <!-- 날짜 & 보조 필드 -->
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="f-date">날짜 *</label>
+                    <input id="f-date" class="input" type="date" required />
+                  </div>
+
+                  <div class="field" data-field="location" hidden>
+                    <label for="f-location">위치 / 장소 (선택)</label>
+                    <input id="f-location" class="input" type="text" placeholder="예: Seoul, South Korea" />
+                  </div>
+
+                  <div class="field" data-field="source-name" hidden>
+                    <label for="f-source-name" id="l-source-name">아티스트</label>
+                    <input id="f-source-name" class="input" type="text" placeholder="예: YEN" />
+                  </div>
+                </div>
+
+                <!-- Setlog 옵션 체크박스 -->
+                <div class="field" data-field="setlog-flags" hidden>
+                  <div class="checkbox-row">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="f-setlog-avatar" checked />
+                      <span id="setlog-avatar-label">원형 프로필 사진 표시</span>
+                    </label>
+                    <label class="checkbox-label" id="setlog-reply-wrap" hidden>
+                      <input type="checkbox" id="f-setlog-reply" />
+                      <span>반투명 리플라이 썸네일</span>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- 통합 사진/영상 파일 업로드 -->
+                <div class="field" data-field="image-upload">
+                  <label id="l-image-upload">사진 / 영상 파일 업로드</label>
+                  <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="미디어 파일 선택">
+                    <p class="dropzone-title" id="dropzone-title">클릭하거나 파일을 여기로 끌어다 놓으세요</p>
+                    <p class="dropzone-sub" id="upload-status">JPG, PNG, WebP, GIF 여러 장 첨부 가능</p>
+                    <input id="file-input" type="file" accept="image/*" multiple hidden />
+                  </div>
+                  <div id="uploaded-previews" class="upload-previews" hidden></div>
+                </div>
+
+                <!-- 영상 파일 업로드 (Instagram 릴스 / Setlog 2초 영상 / Rednote 영상) -->
+                <div class="field" data-field="video-upload" hidden>
+                  <label id="l-video-upload">영상 파일 업로드</label>
+                  <div id="video-dropzone" class="dropzone" tabindex="0" role="button" aria-label="영상 파일 선택">
+                    <p class="dropzone-title">클릭하거나 영상 파일을 여기로 끌어다 놓으세요</p>
+                    <p class="dropzone-sub" id="video-upload-status">MP4, MOV, WebM 영상 파일 업로드</p>
+                    <input id="video-file-input" type="file" accept="video/*" hidden />
+                  </div>
+                  <div id="uploaded-video-preview" class="uploaded-file-card" hidden></div>
+                </div>
+
+                <!-- 음원 파일 업로드 (Musics 전용) -->
+                <div class="field" data-field="audio-upload" hidden>
+                  <label id="l-audio-upload">음원 파일 업로드</label>
+                  <div id="audio-dropzone" class="dropzone" tabindex="0" role="button" aria-label="음원 파일 선택">
+                    <p class="dropzone-title">클릭하거나 음원 파일을 여기로 끌어다 놓으세요</p>
+                    <p class="dropzone-sub" id="audio-upload-status">MP3, WAV, M4A, AAC 음원 파일 업로드</p>
+                    <input id="audio-file-input" type="file" accept="audio/*" hidden />
+                  </div>
+                  <div id="uploaded-audio-preview" class="uploaded-file-card" hidden></div>
+                </div>
+
+                <!-- YouTube 링크 (Videos 전용) -->
+                <div class="field" data-field="youtube-url" hidden>
+                  <label for="f-video-url" id="l-video-url">YouTube 영상 링크 *</label>
+                  <input id="f-video-url" class="input" type="url" placeholder="https://www.youtube.com/watch?v=... 또는 https://youtu.be/..." />
+                  <span class="field-hint" id="h-video-url">링크를 붙여넣으면 실제 YouTube 제목과 썸네일을 자동으로 가져옵니다.</span>
+                  <div id="yt-auto-preview" class="yt-auto-preview" hidden>
+                    <div class="yt-auto-thumb">
+                      <img id="yt-auto-thumb-img" src="" alt="" />
+                    </div>
+                    <div class="yt-auto-info">
+                      <span id="yt-auto-title" class="yt-auto-title">불러오는 중...</span>
+                      <span id="yt-auto-sub" class="yt-auto-sub">YouTube</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 비밀글 설정 (Videos 전용) -->
+                <div class="field" data-field="video-secret" hidden>
+                  <div class="checkbox-row">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="f-video-secret" />
+                      <span>비밀글로 설정</span>
+                    </label>
+                  </div>
+                  <div id="video-secret-pw-wrap" class="secret-pw-wrap" hidden>
+                    <input
+                      id="f-video-secret-pw"
+                      class="input"
+                      type="password"
+                      placeholder="비밀글 비밀번호를 입력하세요"
+                      autocomplete="new-password"
+                    />
+                  </div>
+                </div>
+
+                <!-- Musics 전용 가사 입력 트리거 -->
+                <div class="field" data-field="lyrics-modal-trigger" hidden>
+                  <label>가사 및 싱크 설정</label>
+                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <button type="button" id="open-lyrics-modal-btn" class="btn btn-secondary">
+                      가사 입력하기
+                    </button>
+                    <span id="lyrics-sync-summary" class="field-hint" style="margin:0;">등록된 가사가 없습니다.</span>
+                  </div>
+                </div>
+
+                <!-- 본문 / 캡션 / 가사 -->
+                <div class="field" data-field="desc">
+                  <label for="f-desc" id="l-desc">내용 / 메모</label>
+                  <textarea id="f-desc" class="textarea" placeholder="내용을 입력하세요"></textarea>
+                </div>
+
+                <!-- 태그 -->
+                <div class="field" data-field="tags">
+                  <label for="f-tags" id="l-tags">태그 (쉼표로 구분)</label>
+                  <input id="f-tags" class="input" type="text" placeholder="예: winter, daily, behind" />
+                </div>
+
+                <div class="form-submit-row">
+                  <button type="submit" id="save-btn" class="btn btn-primary">저장하기</button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          <!-- 작업 2: 메뉴 변경 · 삭제 (하단 메뉴 & 소메뉴) -->
+          <div id="admin-menus-view" class="admin-layout" hidden>
+            <div class="admin-sub-bar">
+              <button type="button" class="btn btn-sm" data-back-hub="1">‹ 관리 메뉴</button>
+              <span class="admin-sub-bar-title">메뉴 변경 · 삭제</span>
+            </div>
+
+            <!-- 하단 메뉴 관리 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">하단 메뉴</h2>
+              </div>
+              <div id="tab-menu-list" class="menu-manage-list"></div>
+
+              <form id="add-tab-form" class="menu-add-form" novalidate>
+                <div class="field">
+                  <label for="new-tab-label">새 하단 메뉴 이름</label>
+                  <input id="new-tab-label" class="input" type="text" placeholder="예: Diary, Archive" />
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="new-tab-icon">아이콘</label>
+                    <select id="new-tab-icon" class="select">
+                      <option value="folder">폴더</option>
+                      <option value="star">별</option>
+                      <option value="heart">하트</option>
+                      <option value="bookmark">북마크</option>
+                      <option value="note">노트</option>
+                      <option value="camera">카메라</option>
+                      <option value="video">영상</option>
+                      <option value="music">음악</option>
+                      <option value="at">SNS (@)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="new-tab-theme">테마</label>
+                    <select id="new-tab-theme" class="select">
+                      <option value="light">라이트</option>
+                      <option value="dark">다크</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm menu-add-btn">+ 하단 메뉴 추가</button>
+              </form>
+            </section>
+
+            <!-- 소메뉴 관리 -->
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">소메뉴</h2>
+              </div>
+
+              <div class="field" style="margin-bottom: 12px;">
+                <label for="submenu-parent-select">대상 메뉴 선택</label>
+                <select id="submenu-parent-select" class="select"></select>
+              </div>
+
+              <div id="submenu-list" class="menu-manage-list"></div>
+
+              <form id="add-submenu-form" class="menu-add-form" novalidate>
+                <div class="field">
+                  <label for="new-submenu-label">새 소메뉴 이름</label>
+                  <input id="new-submenu-label" class="input" type="text" placeholder="소메뉴 이름을 입력하세요" />
+                </div>
+
+                <div class="field" id="new-submenu-aspect-wrap" hidden>
+                  <label for="new-submenu-aspect">영상 비율</label>
+                  <select id="new-submenu-aspect" class="select">
+                    <option value="horizontal">가로 (16:9)</option>
+                    <option value="vertical">세로 (9:16)</option>
+                  </select>
+                </div>
+
+                <div class="field" id="new-submenu-hide-title-wrap" hidden>
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="new-submenu-hide-title" />
+                    <span>제목 숨기고 날짜만 표시</span>
+                  </label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-sm menu-add-btn">+ 소메뉴 추가</button>
+              </form>
+            </section>
+          </div>
+
+          <!-- 작업 3: 글 수정 · 삭제 -->
+          <div id="admin-manage-view" class="admin-layout" hidden>
+            <div class="admin-sub-bar">
+              <button type="button" class="btn btn-sm" data-back-hub="1">‹ 관리 메뉴</button>
+              <span class="admin-sub-bar-title">글 수정 · 삭제</span>
+            </div>
+
+            <section class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">등록된 항목 (<span id="list-count">0</span>)</h2>
+                <button type="button" id="refresh-btn" class="btn btn-sm">새로고침</button>
+              </div>
+              <div id="admin-list" class="admin-list">
+                <p class="field-hint">항목을 불러오는 중입니다...</p>
+              </div>
+              <div id="admin-list-sentinel" class="admin-list-sentinel" hidden aria-live="polite">
+                <div class="ios-spinner sm" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                  <span></span><span></span><span></span><span></span>
+                  <span></span><span></span><span></span><span></span>
+                </div>
+                <span class="infinite-sentinel-text">불러오는 중...</span>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <nav id="admin-tabbar" class="wa-tabbar" aria-label="메인 메뉴">
+        <a href="/" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5 12 3l9 7.5" />
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+            </svg>
+          </span>
+          <span class="tab-label">Home</span>
+        </a>
+
+        <a href="/?route=/sns" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+            </svg>
+          </span>
+          <span class="tab-label">Sns</span>
+        </a>
+
+        <a href="/?route=/photos" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </span>
+          <span class="tab-label">Photos</span>
+        </a>
+
+        <a href="/?route=/videos" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="5" width="15" height="14" rx="2" />
+              <path d="m17 10 5-3v10l-5-3Z" />
+            </svg>
+          </span>
+          <span class="tab-label">Videos</span>
+        </a>
+
+        <a href="/?route=/musics" class="tab-btn">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          </span>
+          <span class="tab-label">Musics</span>
+        </a>
+      </nav>
+    </div>
+
+<!-- 가사 입력 & 줄별 타임스탬프 모달 -->
+    <div id="lyrics-editor-modal" class="secret-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="lyrics-modal-title">
+      <div class="secret-modal-card" style="width:min(540px, 94vw); max-height:86vh; display:flex; flex-direction:column; padding:20px; text-align:left;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h3 id="lyrics-modal-title" class="secret-modal-title" style="margin:0;">가사 입력 및 싱크 맞추기</h3>
+          <button type="button" id="close-lyrics-modal-btn" class="btn btn-sm">×</button>
+        </div>
+
+        <!-- STEP 1: 통가사 입력창 -->
+        <div id="lyrics-step-raw" style="display:flex; flex-direction:column; gap:10px;">
+          <p class="field-hint" style="margin:0;">전체 가사를 줄바꿈으로 구분해 입력한 뒤 <strong>등록</strong>을 누르면 줄별로 초를 입력할 수 있습니다.</p>
+          <textarea id="lyrics-raw-textarea" class="textarea" style="min-height:220px; line-height:1.6;" placeholder="가사를 한 줄에 한 소절씩 붙여넣으세요..."></textarea>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+            <button type="button" id="cancel-lyrics-raw-btn" class="btn btn-sm">취소</button>
+            <button type="button" id="register-lyrics-raw-btn" class="btn btn-primary btn-sm">등록</button>
+          </div>
+        </div>
+
+        <!-- STEP 2: 줄별 타임스탬프 입력창 -->
+        <div id="lyrics-step-sync" hidden style="display:flex; flex-direction:column; gap:10px; overflow:hidden;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="field-hint" style="margin:0;">각 줄의 시작 시간(초)을 입력하거나 재생 중 <strong>⏱ 찍기</strong>를 누르세요.</span>
+            <button type="button" id="back-to-raw-lyrics-btn" class="btn btn-sm">가사 다시 쓰기</button>
+          </div>
+          <div id="modal-audio-preview-wrap"></div>
+          <div id="lyrics-builder-list" class="lyrics-builder-list" style="overflow-y:auto; max-height:44vh; padding-right:4px; display:flex; flex-direction:column; gap:6px;"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; pt:8px; border-top:1px solid rgba(0,0,0,0.08);">
+            <button type="button" id="lyric-add-row-btn" class="btn btn-sm">+ 줄 추가</button>
+            <button type="button" id="apply-lyrics-sync-btn" class="btn btn-primary btn-sm">싱크 저장 완료</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 글 작성 완료 안내 모달 -->
+    <div id="upload-done-modal" class="secret-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="upload-done-title">
+      <div class="secret-modal-card upload-done-card">
+        <div class="upload-done-body">
+          <h3 id="upload-done-title" class="secret-modal-title">업로드가 완료되었습니다.</h3>
+          <p class="upload-done-desc">글을 확인하시겠습니까?</p>
+        </div>
+        <div class="secret-modal-actions">
+          <button type="button" id="upload-done-go-btn" class="btn btn-primary btn-sm secret-modal-btn">이동하기</button>
+          <button type="button" id="upload-done-continue-btn" class="btn btn-sm secret-modal-btn">계속 작성하기</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>

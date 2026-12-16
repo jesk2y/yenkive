@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Local environment secrets (절대 GitHub에 올리지 마세요)
+.env
+.env.local
+.env.*.local
+
+# Vercel & local data
+.vercel/
+.local-data/
+r2-upload/
+
+# Legacy Naru local dev files & Windows shortcuts
+.naru-dev/
+site/_naru/
+tools/
+*.lnk
+GEMINI.md
+.DS_Store
+Thumbs.db
+
+# Local screenshots & prompt scratch notes
+/2.png
+/화면 캡처.png
+/화면캡쳐2.PNG
+/수정 명렁.txt

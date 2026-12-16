@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f3f4" />
+    <title>yen.kive</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="wa-topbar">
+          <a href="/" id="brand-home-link" class="wa-brand-mini">
+            <img
+              class="wa-brand-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="18"
+              height="18"
+            />
+            <span id="site-title">~2026</span>
+          </a>
+
+          <div class="wa-topbar-actions">
+            <nav class="quick-links" id="quick-links" aria-label="외부 링크"></nav>
+            <a href="/login" id="topbar-add-btn" class="topbar-link topbar-add-btn" aria-label="로그인" title="로그인">+</a>
+          </div>
+        </div>
+
+        <div class="wa-appbar has-center-title" id="wa-appbar" hidden>
+          <div class="wa-appbar-left">
+            <button type="button" id="nav-back-btn" class="appbar-nav-btn" hidden>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              <span>Back</span>
+            </button>
+          </div>
+
+          <div class="wa-appbar-center" id="center-title-wrap">
+            <h1 class="wa-page-title" id="center-page-title"></h1>
+          </div>
+
+          <div class="wa-appbar-actions">
+            <button type="button" id="album-sort-btn" class="appbar-nav-btn" hidden>Latest ↓</button>
+          </div>
+        </div>
+        <div id="nav-progress" class="nav-progress" aria-hidden="true"></div>
+      </header>
+
+      <main class="wa-main" id="wa-main">
+        <div id="status-banner" class="notice-banner" hidden></div>
+
+        <div id="active-tag-bar" class="active-tag-bar" hidden>
+          <button type="button" id="active-tag-btn" class="active-tag-pill"></button>
+        </div>
+
+        <!-- Videos 전용 상단 메뉴 (Lives / Mv / Etc) 및 년도 소메뉴 -->
+        <div id="videos-chrome" hidden>
+          <div id="videos-subnav" class="videos-subnav" role="tablist" aria-label="영상 카테고리">
+            <button type="button" class="videos-subnav-btn active" data-video-sub="lives" role="tab" aria-selected="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="2" />
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
+                <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
+              </svg>
+              <span>lives</span>
+            </button>
+
+            <button type="button" class="videos-subnav-btn" data-video-sub="mv" role="tab" aria-selected="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+              <span>mv</span>
+            </button>
+
+            <button type="button" class="videos-subnav-btn" data-video-sub="etc" role="tab" aria-selected="false">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.02-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+              </svg>
+              <span>etc</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="nav-loader" class="nav-loader" hidden aria-live="polite">
+          <div class="ios-spinner" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="nav-loader-text">Loading...</span>
+        </div>
+
+        <section id="archive-grid" class="chat-list" aria-live="polite"></section>
+
+        <div id="infinite-sentinel" class="infinite-sentinel" hidden aria-live="polite">
+          <div class="ios-spinner sm" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="infinite-sentinel-text">불러오는 중...</span>
+        </div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <p id="empty-desc">아직 등록된 항목이 없습니다.</p>
+          <a href="/admin" id="empty-upload-btn" class="btn btn-primary btn-sm" hidden>첫 항목 업로드하기</a>
+        </div>
+      </main>
+
+      <!-- SoundCloud 하단 미니 플레이어 (재생 시 표시) -->
+      <div id="sc-mini-player" class="sc-mini-player" hidden>
+        <div id="sc-mini-progress-track" class="sc-mini-progress-track">
+          <div id="sc-mini-progress-fill" class="sc-mini-progress-fill"></div>
+        </div>
+        <div class="sc-mini-inner">
+          <div id="sc-mini-open-lyrics" class="sc-mini-open-zone" tabindex="0" role="button" aria-label="가사 보기">
+            <div class="sc-mini-cover">
+              <img id="sc-mini-cover-img" src="" alt="" />
+            </div>
+            <div class="sc-mini-meta">
+              <span id="sc-mini-title" class="sc-mini-title"></span>
+              <span id="sc-mini-sub" class="sc-mini-sub"></span>
+            </div>
+            <span class="sc-mini-lyrics-hint">가사</span>
+          </div>
+          <div class="sc-mini-controls">
+            <button type="button" id="sc-mini-prev" class="sc-mini-btn" aria-label="이전 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" id="sc-mini-toggle" class="sc-mini-btn play" aria-label="재생 또는 일시정지"></button>
+            <button type="button" id="sc-mini-next" class="sc-mini-btn" aria-label="다음 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button type="button" id="sc-mini-close" class="sc-mini-btn" aria-label="플레이어 닫기">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </div>
+        <audio id="sc-audio" preload="none"></audio>
+      </div>
+
+      <!-- 하단 고정 모바일 탭바 -->
+      <nav id="main-tabbar" class="wa-tabbar" role="tablist" aria-label="메인 메뉴">
+        <button type="button" class="tab-btn active" data-tab="home" role="tab" aria-selected="true">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5 12 3l9 7.5" />
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+            </svg>
+          </span>
+          <span class="tab-label">Home</span>
+        </button>
+
+        <button type="button" class="tab-btn" data-tab="sns" role="tab" aria-selected="false">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+            </svg>
+          </span>
+          <span class="tab-label">Sns</span>
+        </button>
+
+        <button type="button" class="tab-btn" data-tab="photos" role="tab" aria-selected="false">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </span>
+          <span class="tab-label">Photos</span>
+        </button>
+
+        <button type="button" class="tab-btn" data-tab="videos" role="tab" aria-selected="false">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="5" width="15" height="14" rx="2" />
+              <path d="m17 10 5-3v10l-5-3Z" />
+            </svg>
+          </span>
+          <span class="tab-label">Videos</span>
+        </button>
+
+        <button type="button" class="tab-btn" data-tab="musics" role="tab" aria-selected="false">
+          <span class="tab-icon-pill" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          </span>
+          <span class="tab-label">Musics</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- WhatsApp 채팅방 스타일 상세 보기 모달 -->
+    <div id="detail-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div id="modal-dialog" class="modal-dialog">
+        <header class="chat-room-header">
+          <button type="button" id="modal-close" class="icon-btn" aria-label="뒤로 가기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div id="modal-avatar" class="chat-room-avatar" aria-hidden="true"></div>
+          <div class="chat-room-head-info">
+            <h2 id="modal-title" class="modal-title"></h2>
+            <div id="modal-meta" class="modal-meta"></div>
+          </div>
+        </header>
+
+        <div class="chat-room-body">
+          <div id="modal-date-pill" class="chat-date-pill"></div>
+
+          <div class="chat-bubble incoming">
+            <div id="modal-stage" class="modal-stage" hidden></div>
+            <div id="modal-thumbs" class="modal-thumbs" hidden></div>
+            <div class="bubble-text-wrap">
+              <div id="modal-sender" class="bubble-sender"></div>
+              <p id="modal-desc" class="modal-desc"></p>
+            </div>
+            <div class="bubble-footer">
+              <span id="modal-time"></span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="chat-room-footer">
+          <div id="modal-actions" class="modal-actions"></div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- SoundCloud 가사 시트 모달 -->
+    <div id="sc-lyrics-modal" class="sc-lyrics-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sc-lyrics-title">
+      <div class="sc-lyrics-shell">
+        <header class="sc-lyrics-header">
+          <button type="button" id="sc-lyrics-close" class="icon-btn" aria-label="가사 창 닫기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div class="sc-lyrics-cover">
+            <img id="sc-lyrics-cover-img" src="" alt="" />
+          </div>
+          <div class="sc-lyrics-head-info">
+            <h2 id="sc-lyrics-title" class="sc-lyrics-title"></h2>
+            <span id="sc-lyrics-artist" class="sc-lyrics-artist"></span>
+          </div>
+        </header>
+
+        <div id="sc-lyrics-body" class="sc-lyrics-body"></div>
+
+        <footer class="sc-lyrics-controls">
+          <div class="sc-lyrics-progress-wrap">
+            <div id="sc-lyrics-progress-track" class="sc-lyrics-progress-track">
+              <div id="sc-lyrics-progress-fill" class="sc-lyrics-progress-fill"></div>
+            </div>
+            <div class="sc-lyrics-times">
+              <span id="sc-lyrics-cur-time">0:00</span>
+              <span id="sc-lyrics-dur-time">0:12</span>
+            </div>
+          </div>
+          <div class="sc-lyrics-buttons">
+            <button type="button" id="sc-lyrics-prev" class="sc-lyrics-btn" aria-label="이전 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" id="sc-lyrics-toggle" class="sc-lyrics-btn play" aria-label="재생 또는 일시정지"></button>
+            <button type="button" id="sc-lyrics-next" class="sc-lyrics-btn" aria-label="다음 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- Instagram 스토리 하이라이트 뷰어 -->
+    <div id="story-modal" class="story-modal" hidden role="dialog" aria-modal="true" aria-label="Instagram Highlight">
+      <div class="story-shell">
+        <div class="story-top">
+          <div id="story-bars" class="story-bars"></div>
+          <div class="story-head-row">
+            <div class="story-user">
+              <img id="story-avatar" src="" alt="" />
+              <div class="story-user-meta">
+                <div class="story-user-line">
+                  <span id="story-title">2026</span>
+                  <span id="story-date" class="story-date"></span>
+                </div>
+                <div id="story-music" class="story-music-line" hidden></div>
+              </div>
+            </div>
+            <div class="story-head-actions">
+              <button type="button" id="story-mute-btn" class="icon-btn story-mute-btn" aria-label="소리 켜기/끄기" hidden></button>
+              <button type="button" id="story-close" class="icon-btn" aria-label="스토리 닫기">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="story-stage">
+          <img id="story-img" src="" alt="" />
+          <video id="story-video" playsinline muted hidden></video>
+          <button type="button" id="story-prev" class="story-tap prev" aria-label="이전 스토리"></button>
+          <button type="button" id="story-next" class="story-tap next" aria-label="다음 스토리"></button>
+          <button type="button" id="story-prev-btn" class="story-nav-btn prev" aria-label="이전 슬라이드">‹</button>
+          <button type="button" id="story-next-btn" class="story-nav-btn next" aria-label="다음 슬라이드">›</button>
+          <div id="story-caption" class="story-caption-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Instagram 릴스 세로형 뷰어 모달 -->
+    <div id="reels-modal" class="reels-modal" hidden role="dialog" aria-modal="true" aria-label="Instagram Reels">
+      <button type="button" id="reels-close" class="reels-close-btn" aria-label="릴스 닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+      <div class="reels-card">
+        <div class="reels-stage" id="reels-stage"></div>
+        <div class="reels-overlay-bottom">
+          <div class="reels-overlay-meta">
+            <div class="reels-author-row">
+              <img src="/assets/instagram-profile.jpg" alt="" class="reels-avatar" />
+              <div class="reels-author-text">
+                <span class="reels-account-line">
+                  <span id="reels-account" class="reels-account">yena</span>
+                  <svg class="ig-verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.9 4.2 18.5 4 19.6 7.4 22.5 9.6 21.5 13 22.5 16.4 19.6 18.6 18.5 22 14.9 21.8 12 24 9.1 21.8 5.5 22 4.4 18.6 1.5 16.4 2.5 13 1.5 9.6 4.4 7.4 5.5 4 9.1 4.2 12 2Zm-1.1 13.7 5.4-5.4-1.4-1.4-4 4-1.9-1.9-1.4 1.4 3.3 3.3Z"/></svg>
+                </span>
+                <div id="reels-music" class="reels-music-line" hidden></div>
+              </div>
+            </div>
+            <p id="reels-caption" class="reels-caption" hidden></p>
+          </div>
+          <button type="button" id="reels-mute-btn" class="ig-video-mute-btn reels-mute-btn" data-reels-mute-toggle="1" data-muted="true" aria-label="소리 켜기" aria-pressed="true"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 짧은 2초 영상 클립 플레이어 모달 (Setlog / Instagram / Rednote용) -->
+    <div id="clip-modal" class="clip-modal" hidden role="dialog" aria-modal="true" aria-labelledby="clip-title">
+      <div class="clip-shell">
+        <header class="lightbox-header">
+          <button type="button" id="clip-close" class="icon-btn" aria-label="영상 닫기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div class="lightbox-meta">
+            <h2 id="clip-title" class="lightbox-title"></h2>
+            <span id="clip-sub" class="lightbox-sub"></span>
+          </div>
+        </header>
+
+        <div class="clip-stage">
+          <div class="clip-video-box">
+            <video id="clip-video" playsinline controls muted></video>
+            <span id="clip-timer" class="clip-timer-pill">0:00 / 0:02</span>
+          </div>
+        </div>
+
+        <footer class="clip-caption-footer">
+          <p id="clip-caption" class="clip-caption-text"></p>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 큰 사진 라이트박스 뷰어 (Photos 그리드용) -->
+    <div id="photo-lightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+      <div class="lightbox-shell">
+        <header class="lightbox-header">
+          <button type="button" id="lightbox-close" class="icon-btn" aria-label="닫기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div class="lightbox-meta">
+            <h2 id="lightbox-title" class="lightbox-title"></h2>
+            <span id="lightbox-sub" class="lightbox-sub"></span>
+          </div>
+          <span id="lightbox-counter" class="lightbox-counter"></span>
+        </header>
+
+        <div class="lightbox-stage">
+          <img id="lightbox-img" src="" alt="" />
+          <button type="button" id="lightbox-prev" class="lightbox-nav prev" aria-label="이전 사진">‹</button>
+          <button type="button" id="lightbox-next" class="lightbox-nav next" aria-label="다음 사진">›</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 비밀글 영상 비밀번호 입력 모달 -->
+    <div id="secret-video-modal" class="secret-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="secret-modal-title">
+      <div class="secret-modal-card">
+        <div class="secret-modal-head">
+          <span class="secret-modal-lock" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          </span>
+          <h2 id="secret-modal-title" class="secret-modal-title">비밀글</h2>
+        </div>
+
+        <form id="secret-video-form" class="secret-modal-form" novalidate>
+          <input
+            id="secret-video-pw"
+            class="login-input"
+            type="password"
+            placeholder="비밀번호를 입력하세요"
+            autocomplete="off"
+            required
+          />
+          <p id="secret-video-error" class="login-notice" hidden></p>
+          <div class="secret-modal-actions">
+            <button type="button" id="secret-video-cancel" class="btn btn-sm secret-modal-btn">취소</button>
+            <button type="submit" class="btn btn-primary btn-sm secret-modal-btn">확인</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,2101 @@
+import { SITE_CONFIG } from "./config.js";
+import {
+  COLLECTION_NAME,
+  DEMO_ITEMS,
+  detectPlatformLabel,
+  escapeHtml,
+  extractYear,
+  extractYouTubeId,
+  findPostByRouteParam,
+  formatDate,
+  getMenuIconSvg,
+  getNaruClient,
+  getYouTubeEmbedUrl,
+  initInteractionGuards,
+  isDirectVideoFile,
+  isSafeHttpUrl,
+  isSystemDoc,
+  loadSiteMenus,
+  readCachedMenus,
+  resolveCoverImage,
+} from "./shared.js";
+import {
+  bindInstagramEvents,
+  closeReelViewer,
+  closeStoryHighlight,
+  getInstagramChannelGroups,
+  getInstagramPosts,
+  getInstagramReels,
+  handleInstagramInteraction,
+  renderInstagramView,
+  stepStoryHighlight,
+} from "./modules/instagram.js";
+import {
+  countChatLogMessages,
+  detachChatLogScroll,
+  getSetlogGroups,
+  handleChatLogInteraction,
+  renderSetlogView,
+} from "./modules/setlog.js";
+import {
+  getRednotePosts,
+  handleRednoteInteraction,
+  renderRednoteView,
+} from "./modules/rednote.js";
+import {
+  getAlbumPhotos,
+  getPhotoAlbums,
+  handlePhotosInteraction,
+  renderAlbumLabelHtml,
+  renderPhotosView,
+} from "./modules/photos.js";
+import {
+  VIDEO_SECTIONS,
+  getSectionVideos,
+  getVideoSectionsList,
+  handleVideosInteraction,
+  isVerticalVideoItem,
+  playVideoCardInline,
+  renderVideosChrome,
+  renderVideosView,
+  unlockVideoCardInDom,
+} from "./modules/videos.js";
+import {
+  bindMusicEvents,
+  closeLyricsModal,
+  formatAudioTime,
+  getMusicTracks,
+  handleMusicsInteraction,
+  renderMusicsView,
+} from "./modules/musics.js";
+
+const PROFILE_AVATAR =
+  SITE_CONFIG.profile?.photoUrl ||
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='%23333'><rect width='100%' height='100%' fill='%23222'/><circle cx='100' cy='80' r='35' fill='%23888'/><path d='M40 170c0-33 27-60 60-60s60 27 60 60z' fill='%23888'/></svg>";
+
+const PAGE_SIZE = 10;
+const CHANNEL_FETCH_SIZE = 100;
+
+const state = {
+  naru: null,
+  admin: null,
+  menus: readCachedMenus(),
+  // 채널별 데이터 캐시: Map<channelKey, { items: [], nextCursor: string|null, hasMore: boolean, loadedAll: boolean, loadingPromise: Promise|null }>
+  channelCache: new Map(),
+  // 모든 캐시에서 중복 없이 합친 참조 목록 (단건 검색 등)
+  itemsById: new Map(),
+  visibleCount: PAGE_SIZE,
+  renderedCount: 0,
+  hasMoreInView: false,
+  isLoadingMore: false,
+  userScrolled: false,
+  viewKey: "",
+  activeTab: "home",
+  customSubFilter: "all",
+  mediaType: "all",
+  category: "all",
+  tag: "",
+  selectedAlbumId: null,
+  albumSort: "desc",
+  videoSort: "desc",
+  selectedSnsPlatform: null,
+  igSubTab: "feed", // "feed" | "reels"
+  igChannelOpen: false,
+  selectedIgPostId: null,
+  selectedIgReelId: null,
+  selectedRnPostId: null,
+  rnSlideIndex: 0,
+  videoSubTab: "lives",
+  videoYear: "all",
+  currentMusicId: null,
+  musicPlaying: false,
+  musicProgress: 0,
+  igCarouselIndex: {},
+  selectedItem: null,
+  selectedImageIndex: 0,
+  pendingSecretDoc: null,
+  playingVideoId: null,
+  unlockedVideoIds: new Set(),
+  lightboxPhotos: [],
+  lightboxIndex: 0,
+  storyHighlight: null,
+  storyIndex: 0,
+  clipLimitSec: 2,
+  navTimer: null,
+  navProgressTimer: null,
+};
+
+const els = {
+  siteTitle: document.getElementById("site-title"),
+  brandHomeLink: document.getElementById("brand-home-link"),
+  waMain: document.getElementById("wa-main"),
+  waAppbar: document.getElementById("wa-appbar"),
+  centerTitleWrap: document.getElementById("center-title-wrap"),
+  centerPageTitle: document.getElementById("center-page-title"),
+  navBackBtn: document.getElementById("nav-back-btn"),
+  albumSortBtn: document.getElementById("album-sort-btn"),
+  topbarAddBtn: document.getElementById("topbar-add-btn"),
+  emptyUploadBtn: document.getElementById("empty-upload-btn"),
+  quickLinks: document.getElementById("quick-links"),
+  banner: document.getElementById("status-banner"),
+  mainTabbar: document.getElementById("main-tabbar"),
+  videosChrome: document.getElementById("videos-chrome"),
+  videosSubnav: document.getElementById("videos-subnav"),
+  videosYearBar: document.getElementById("videos-year-bar"),
+  navProgress: document.getElementById("nav-progress"),
+  navLoader: document.getElementById("nav-loader"),
+  activeTagBar: document.getElementById("active-tag-bar"),
+  activeTagBtn: document.getElementById("active-tag-btn"),
+  grid: document.getElementById("archive-grid"),
+  infiniteSentinel: document.getElementById("infinite-sentinel"),
+  emptyState: document.getElementById("empty-state"),
+  emptyDesc: document.getElementById("empty-desc"),
+  modal: document.getElementById("detail-modal"),
+  modalDialog: document.getElementById("modal-dialog"),
+  modalAvatar: document.getElementById("modal-avatar"),
+  modalDatePill: document.getElementById("modal-date-pill"),
+  modalSender: document.getElementById("modal-sender"),
+  modalTime: document.getElementById("modal-time"),
+  modalStage: document.getElementById("modal-stage"),
+  modalMeta: document.getElementById("modal-meta"),
+  modalTitle: document.getElementById("modal-title"),
+  modalDesc: document.getElementById("modal-desc"),
+  modalThumbs: document.getElementById("modal-thumbs"),
+  modalActions: document.getElementById("modal-actions"),
+  modalClose: document.getElementById("modal-close"),
+  lightbox: document.getElementById("photo-lightbox"),
+  lightboxClose: document.getElementById("lightbox-close"),
+  lightboxTitle: document.getElementById("lightbox-title"),
+  lightboxSub: document.getElementById("lightbox-sub"),
+  lightboxCounter: document.getElementById("lightbox-counter"),
+  lightboxImg: document.getElementById("lightbox-img"),
+  lightboxPrev: document.getElementById("lightbox-prev"),
+  lightboxNext: document.getElementById("lightbox-next"),
+  storyModal: document.getElementById("story-modal"),
+  storyBars: document.getElementById("story-bars"),
+  storyAvatar: document.getElementById("story-avatar"),
+  storyTitle: document.getElementById("story-title"),
+  storyDate: document.getElementById("story-date"),
+  storyMusic: document.getElementById("story-music"),
+  storyMuteBtn: document.getElementById("story-mute-btn"),
+  storyClose: document.getElementById("story-close"),
+  storyImg: document.getElementById("story-img"),
+  storyVideo: document.getElementById("story-video"),
+  storyPrev: document.getElementById("story-prev"),
+  storyNext: document.getElementById("story-next"),
+  storyPrevBtn: document.getElementById("story-prev-btn"),
+  storyNextBtn: document.getElementById("story-next-btn"),
+  storyCaption: document.getElementById("story-caption"),
+  reelsModal: document.getElementById("reels-modal"),
+  reelsClose: document.getElementById("reels-close"),
+  reelsStage: document.getElementById("reels-stage"),
+  reelsAccount: document.getElementById("reels-account"),
+  reelsMusic: document.getElementById("reels-music"),
+  reelsCaption: document.getElementById("reels-caption"),
+  reelsMuteBtn: document.getElementById("reels-mute-btn"),
+  clipModal: document.getElementById("clip-modal"),
+  clipClose: document.getElementById("clip-close"),
+  clipTitle: document.getElementById("clip-title"),
+  clipSub: document.getElementById("clip-sub"),
+  clipVideo: document.getElementById("clip-video"),
+  clipTimer: document.getElementById("clip-timer"),
+  clipCaption: document.getElementById("clip-caption"),
+  scMiniPlayer: document.getElementById("sc-mini-player"),
+  scMiniOpenLyrics: document.getElementById("sc-mini-open-lyrics"),
+  scMiniProgressTrack: document.getElementById("sc-mini-progress-track"),
+  scMiniProgressFill: document.getElementById("sc-mini-progress-fill"),
+  scMiniCoverImg: document.getElementById("sc-mini-cover-img"),
+  scMiniTitle: document.getElementById("sc-mini-title"),
+  scMiniSub: document.getElementById("sc-mini-sub"),
+  scMiniPrev: document.getElementById("sc-mini-prev"),
+  scMiniToggle: document.getElementById("sc-mini-toggle"),
+  scMiniNext: document.getElementById("sc-mini-next"),
+  scMiniClose: document.getElementById("sc-mini-close"),
+  scAudio: document.getElementById("sc-audio"),
+  scLyricsModal: document.getElementById("sc-lyrics-modal"),
+  scLyricsClose: document.getElementById("sc-lyrics-close"),
+  scLyricsCoverImg: document.getElementById("sc-lyrics-cover-img"),
+  scLyricsTitle: document.getElementById("sc-lyrics-title"),
+  scLyricsArtist: document.getElementById("sc-lyrics-artist"),
+  scLyricsBody: document.getElementById("sc-lyrics-body"),
+  scLyricsProgressTrack: document.getElementById("sc-lyrics-progress-track"),
+  scLyricsProgressFill: document.getElementById("sc-lyrics-progress-fill"),
+  scLyricsCurTime: document.getElementById("sc-lyrics-cur-time"),
+  scLyricsDurTime: document.getElementById("sc-lyrics-dur-time"),
+  scLyricsPrev: document.getElementById("sc-lyrics-prev"),
+  scLyricsToggle: document.getElementById("sc-lyrics-toggle"),
+  scLyricsNext: document.getElementById("sc-lyrics-next"),
+  secretModal: document.getElementById("secret-video-modal"),
+  secretForm: document.getElementById("secret-video-form"),
+  secretPwInput: document.getElementById("secret-video-pw"),
+  secretError: document.getElementById("secret-video-error"),
+  secretCancelBtn: document.getElementById("secret-video-cancel"),
+};
+
+function formatShortDate(dateStr) {
+  if (!dateStr) return "";
+  const formatted = formatDate(dateStr);
+  return formatted.length === 10 ? formatted.slice(2) : formatted;
+}
+
+function showBanner(html, type = "") {
+  els.banner.innerHTML = html;
+  els.banner.className = `notice-banner ${type}`.trim();
+  els.banner.hidden = false;
+}
+
+function hideBanner() {
+  els.banner.hidden = true;
+}
+
+/* =========================================================
+   Channel-based Data Loading & Client Cache
+   ========================================================= */
+function getCacheEntry(channelKey) {
+  const key = String(channelKey || "all").toLowerCase();
+  if (!state.channelCache.has(key)) {
+    state.channelCache.set(key, {
+      items: [],
+      itemIds: new Set(),
+      nextCursor: null,
+      hasMore: false,
+      loadedOnce: false,
+      loadedAll: false,
+      loadingPromise: null,
+    });
+  }
+  return state.channelCache.get(key);
+}
+
+function addDocsToCache(channelKey, docs) {
+  const entry = getCacheEntry(channelKey);
+  let added = 0;
+  for (const doc of docs || []) {
+    if (!doc || !doc.id || isSystemDoc(doc)) continue;
+    state.itemsById.set(doc.id, doc);
+    if (!entry.itemIds.has(doc.id)) {
+      entry.itemIds.add(doc.id);
+      entry.items.push(doc);
+      added += 1;
+    }
+  }
+  return added;
+}
+
+function getItemsForChannel(channelKey) {
+  const key = String(channelKey || "all").toLowerCase();
+  const entry = state.channelCache.get(key);
+  if (entry && entry.items.length > 0) return entry.items;
+
+  // sns 메뉴로 미리 불러온 데이터가 있으면 instagram/setlog/rednote 캐시에도 활용
+  if (["instagram", "setlog", "rednote"].includes(key)) {
+    const snsEntry = state.channelCache.get("sns");
+    if (snsEntry && snsEntry.items.length > 0) {
+      return snsEntry.items;
+    }
+  }
+  return entry ? entry.items : [];
+}
+
+function hasMoreForChannel(channelKey) {
+  const entry = state.channelCache.get(String(channelKey || "all").toLowerCase());
+  return Boolean(entry?.hasMore);
+}
+
+function resolveChannelKeyForCurrentView() {
+  if (state.activeTab === "home") {
+    return state.tag ? "all" : null;
+  }
+  if (state.activeTab === "sns") {
+    return state.selectedSnsPlatform || "sns";
+  }
+  if (state.activeTab === "photos") return "photos";
+  if (state.activeTab === "videos") return "videos";
+  if (state.activeTab === "musics") return "musics";
+  return state.activeTab || "all";
+}
+
+async function fetchChannelData(channelKey, { loadAll = false } = {}) {
+  if (!channelKey) return;
+  const key = String(channelKey).toLowerCase();
+  const entry = getCacheEntry(key);
+
+  if (entry.loadedAll || (entry.loadedOnce && !loadAll)) {
+    return;
+  }
+  if (entry.loadingPromise) {
+    await entry.loadingPromise;
+    if (!loadAll || entry.loadedAll) return;
+  }
+
+  const naru = state.naru || (await getNaruClient());
+  state.naru = naru;
+
+  if (!naru) {
+    addDocsToCache(key, DEMO_ITEMS);
+    entry.loadedOnce = true;
+    entry.loadedAll = true;
+    entry.hasMore = false;
+    showBanner(
+      `<span><strong>미리보기 모드:</strong> 현재 로컬 파일로 열려 있어 샘플 아카이브가 표시됩니다.</span>`
+    );
+    return;
+  }
+
+  const run = async () => {
+    try {
+      const collection = naru.collection(COLLECTION_NAME);
+      const apiChannel = key === "all" ? undefined : key;
+
+      if (!entry.loadedOnce) {
+        const firstPage = await collection.list({
+          size: CHANNEL_FETCH_SIZE,
+          channel: apiChannel,
+        });
+        addDocsToCache(key, firstPage.documents || []);
+        entry.nextCursor = firstPage.nextCursor || null;
+        entry.hasMore = Boolean(firstPage.nextCursor);
+        entry.loadedOnce = true;
+        if (!entry.hasMore) entry.loadedAll = true;
+      }
+
+      if (loadAll) {
+        let guard = 0;
+        while (entry.hasMore && guard < 20) {
+          const page = await collection.list({
+            size: CHANNEL_FETCH_SIZE,
+            after: entry.nextCursor,
+            channel: apiChannel,
+          });
+          addDocsToCache(key, page.documents || []);
+          entry.nextCursor = page.nextCursor || null;
+          entry.hasMore = Boolean(page.nextCursor);
+          guard += 1;
+        }
+        if (!entry.hasMore) entry.loadedAll = true;
+      }
+
+      // sns 전체 로드 시 하위 채널 캐시에도 미리 분배해 재요청 방지
+      if (key === "sns" && entry.loadedAll) {
+        for (const sub of ["instagram", "setlog", "rednote"]) {
+          const subEntry = getCacheEntry(sub);
+          const matched = entry.items.filter((doc) => {
+            const d = doc.data || {};
+            return (
+              String(d.channel || "").toLowerCase() === sub ||
+              String(d.category || "").toLowerCase() === sub
+            );
+          });
+          addDocsToCache(sub, matched);
+          subEntry.loadedOnce = true;
+          subEntry.loadedAll = true;
+          subEntry.hasMore = false;
+        }
+      }
+
+      hideBanner();
+    } catch (err) {
+      console.error(`채널(${key}) 데이터 로드 실패:`, err);
+      entry.hasMore = false;
+      showBanner(
+        `<span><strong>DB 연결 확인 필요:</strong> 데이터를 불러오지 못했습니다.</span>`,
+        "error"
+      );
+    }
+  };
+
+  entry.loadingPromise = run();
+  try {
+    await entry.loadingPromise;
+  } finally {
+    entry.loadingPromise = null;
+  }
+}
+
+function resolveSelectedSnsPostRoute() {
+  if (state.activeTab !== "sns") return false;
+  if (state.selectedSnsPlatform === "instagram" && state.selectedIgPostId) {
+    const matched = findPostByRouteParam(
+      getInstagramPosts(getItemsForChannel("instagram")),
+      state.selectedIgPostId
+    );
+    if (matched) {
+      state.selectedIgPostId = matched.id;
+      syncUrlPath("replace");
+      return true;
+    }
+    return false;
+  }
+  if (state.selectedSnsPlatform === "instagram" && state.selectedIgReelId) {
+    const matched = findPostByRouteParam(
+      getInstagramReels(getItemsForChannel("instagram")),
+      state.selectedIgReelId
+    );
+    if (matched) {
+      state.selectedIgReelId = matched.id;
+      syncUrlPath("replace");
+      return true;
+    }
+    return false;
+  }
+  if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
+    const matched = findPostByRouteParam(
+      getRednotePosts(getItemsForChannel("rednote")),
+      state.selectedRnPostId
+    );
+    if (matched) {
+      state.selectedRnPostId = matched.id;
+      syncUrlPath("replace");
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+async function ensureCurrentRouteDataLoaded() {
+  const chKey = resolveChannelKeyForCurrentView();
+  if (!chKey) return;
+
+  // 날짜순 정렬·카운트·역방향 스크롤의 정확성을 위해 해당 채널 데이터 전체 로드 (채널 단위라 가볍고 빠름)
+  await fetchChannelData(chKey, { loadAll: true });
+
+  // 날짜 슬러그 또는 기존 ID로 진입한 SNS 개별 게시물 해석 및 정규 URL 반영
+  if (resolveSelectedSnsPostRoute()) {
+    return;
+  }
+
+  // 개별 게시물 URL 직접 접속 시 캐시에 없으면 단건 조회로 보완
+  const targetDocId =
+    state.activeTab === "sns" && state.selectedSnsPlatform === "instagram"
+      ? state.selectedIgPostId || state.selectedIgReelId
+      : state.activeTab === "sns" && state.selectedSnsPlatform === "rednote"
+        ? state.selectedRnPostId
+        : null;
+
+  if (targetDocId && state.naru && !state.itemsById.has(targetDocId)) {
+    try {
+      const doc = await state.naru.collection(COLLECTION_NAME).get(targetDocId);
+      if (doc && !isSystemDoc(doc)) {
+        addDocsToCache(chKey, [doc]);
+        resolveSelectedSnsPostRoute();
+      }
+    } catch {
+      // ignore 404
+    }
+  }
+}
+
+/* =========================================================
+   Navigation, URL Routing & App Bar
+   ========================================================= */
+function renderMainTabbar() {
+  if (!els.mainTabbar) return;
+  const tabs = state.menus?.tabs || [];
+  els.mainTabbar.style.gridTemplateColumns = `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))`;
+  els.mainTabbar.innerHTML = tabs
+    .map((tab) => {
+      const active = tab.id === state.activeTab;
+      return `
+        <button type="button" class="tab-btn${active ? " active" : ""}" data-tab="${escapeHtml(tab.id)}" role="tab" aria-selected="${String(active)}">
+          <span class="tab-icon-pill" aria-hidden="true">${getMenuIconSvg(tab.icon)}</span>
+          <span class="tab-label">${escapeHtml(tab.label)}</span>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function getActiveSubmenuHeader() {
+  if (state.activeTab === "photos" && state.selectedAlbumId) {
+    const album = getPhotoAlbums(state.menus).find((a) => a.id === state.selectedAlbumId);
+    return {
+      titleHtml: album ? renderAlbumLabelHtml(album, true) : "Photos",
+      showSort: true,
+    };
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform) {
+    if (state.selectedSnsPlatform === "instagram" && state.selectedIgPostId) {
+      return { titleHtml: "Posts", showSort: false };
+    }
+    if (state.selectedSnsPlatform === "instagram" && state.igChannelOpen) {
+      return { titleHtml: "🦋", showSort: false };
+    }
+    if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
+      return { titleHtml: "Rednote", showSort: false };
+    }
+    const sub = (state.menus?.submenus?.sns || []).find(
+      (s) => s.id === state.selectedSnsPlatform
+    );
+    return {
+      titleHtml: escapeHtml(sub?.label || state.selectedSnsPlatform),
+      showSort: false,
+    };
+  }
+  return null;
+}
+
+function buildCurrentRoutePath() {
+  if (state.activeTab === "home") return "/";
+  if (state.activeTab === "sns") {
+    if (!state.selectedSnsPlatform) return "/sns";
+    if (state.selectedSnsPlatform === "instagram") {
+      if (state.selectedIgPostId) {
+        const matched = findPostByRouteParam(
+          getInstagramPosts(getItemsForChannel("instagram")),
+          state.selectedIgPostId
+        );
+        const routeSlug = matched?.slug || state.selectedIgPostId;
+        return `/sns/instagram/${encodeURIComponent(routeSlug)}`;
+      }
+      if (state.selectedIgReelId) {
+        const matched = findPostByRouteParam(
+          getInstagramReels(getItemsForChannel("instagram")),
+          state.selectedIgReelId
+        );
+        const routeSlug = matched?.slug || state.selectedIgReelId;
+        return `/sns/instagram/reels/${encodeURIComponent(routeSlug)}`;
+      }
+      if (state.igChannelOpen) {
+        return "/sns/instagram/channel";
+      }
+      if (state.igSubTab === "reels") {
+        return "/sns/instagram/reels";
+      }
+      return "/sns/instagram";
+    }
+    if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
+      const matched = findPostByRouteParam(
+        getRednotePosts(getItemsForChannel("rednote")),
+        state.selectedRnPostId
+      );
+      const routeSlug = matched?.slug || state.selectedRnPostId;
+      return `/sns/rednote/${encodeURIComponent(routeSlug)}`;
+    }
+    return `/sns/${encodeURIComponent(state.selectedSnsPlatform)}`;
+  }
+  if (state.activeTab === "photos") {
+    return state.selectedAlbumId
+      ? `/photos/${encodeURIComponent(state.selectedAlbumId)}`
+      : "/photos";
+  }
+  if (state.activeTab === "videos") {
+    const firstVideoId = getVideoSectionsList(state.menus)[0]?.id || "lives";
+    return state.videoSubTab && state.videoSubTab !== firstVideoId
+      ? `/videos/${encodeURIComponent(state.videoSubTab)}`
+      : "/videos";
+  }
+  if (state.activeTab === "musics") return "/musics";
+  return `/${encodeURIComponent(state.activeTab)}`;
+}
+
+function syncUrlPath(mode = "push") {
+  if (window.location.protocol === "file:") return;
+  const targetPath = buildCurrentRoutePath();
+  const currentPath = window.location.pathname;
+  const hasRouteQuery = window.location.search.includes("route=");
+
+  if (currentPath === targetPath && !hasRouteQuery) return;
+  try {
+    if (mode === "replace") {
+      history.replaceState(null, "", targetPath);
+    } else {
+      history.pushState(null, "", targetPath);
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
+function updateAppBar() {
+  const activeTabObj = (state.menus?.tabs || []).find((t) => t.id === state.activeTab);
+  const isDarkTab = activeTabObj
+    ? activeTabObj.theme === "dark"
+    : state.activeTab === "videos" || state.activeTab === "musics";
+  document.body.classList.toggle("is-dark-theme", isDarkTab);
+
+  if (state.activeTab === "home") {
+    els.waAppbar.hidden = true;
+    return;
+  }
+
+  els.waAppbar.hidden = false;
+  els.waAppbar.classList.add("has-center-title");
+
+  if (state.activeTab === "videos") {
+    els.navBackBtn.hidden = true;
+    els.centerPageTitle.textContent = "Videos";
+    els.albumSortBtn.hidden = false;
+    els.albumSortBtn.textContent = state.videoSort === "desc" ? "Latest ↓" : "Oldest ↑";
+    return;
+  }
+
+  const submenu = getActiveSubmenuHeader();
+  if (submenu) {
+    els.navBackBtn.hidden = false;
+    els.centerPageTitle.innerHTML = submenu.titleHtml;
+    if (submenu.showSort) {
+      els.albumSortBtn.hidden = false;
+      els.albumSortBtn.textContent = state.albumSort === "desc" ? "Latest ↓" : "Oldest ↑";
+    } else {
+      els.albumSortBtn.hidden = true;
+    }
+    return;
+  }
+
+  els.navBackBtn.hidden = true;
+  els.albumSortBtn.hidden = true;
+  els.centerPageTitle.textContent = activeTabObj?.label || state.activeTab;
+}
+
+function runWithTransition(onReady, delayMs = 200) {
+  if (state.navTimer) clearTimeout(state.navTimer);
+  if (state.navProgressTimer) clearTimeout(state.navProgressTimer);
+
+  els.navProgress.classList.remove("loading", "done");
+  void els.navProgress.offsetWidth;
+  els.navProgress.classList.add("loading");
+
+  els.grid.hidden = true;
+  els.infiniteSentinel.hidden = true;
+  els.emptyState.hidden = true;
+  els.activeTagBar.hidden = true;
+  els.navLoader.hidden = false;
+
+  state.navTimer = setTimeout(() => {
+    state.navTimer = null;
+    els.navLoader.hidden = true;
+    els.grid.hidden = false;
+
+    onReady();
+
+    els.grid.classList.remove("content-enter");
+    void els.grid.offsetWidth;
+    els.grid.classList.add("content-enter");
+
+    els.navProgress.classList.remove("loading");
+    els.navProgress.classList.add("done");
+    state.navProgressTimer = setTimeout(() => {
+      els.navProgress.classList.remove("done");
+      state.navProgressTimer = null;
+    }, 180);
+  }, delayMs);
+}
+
+function scrollMainToTop(behavior = "instant") {
+  if (els.waMain) {
+    els.waMain.scrollTo({ top: 0, behavior });
+  }
+}
+
+async function goBackFromSubmenu() {
+  if (state.activeTab === "photos" && state.selectedAlbumId) {
+    state.selectedAlbumId = null;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+    return;
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.selectedIgPostId) {
+    state.selectedIgPostId = null;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+    return;
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.selectedIgReelId) {
+    state.selectedIgReelId = null;
+    state.igSubTab = "reels";
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+    return;
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.igChannelOpen) {
+    detachChatLogScroll();
+    state.igChannelOpen = false;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+    return;
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
+    state.selectedRnPostId = null;
+    state.rnSlideIndex = 0;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+    return;
+  }
+  if (state.activeTab === "sns" && state.selectedSnsPlatform) {
+    detachChatLogScroll();
+    state.selectedSnsPlatform = null;
+    state.selectedIgPostId = null;
+    state.selectedIgReelId = null;
+    state.selectedRnPostId = null;
+    state.igSubTab = "feed";
+    state.igChannelOpen = false;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    await ensureCurrentRouteDataLoaded();
+    runWithTransition(() => renderGrid(), 180);
+  }
+}
+
+async function setActiveTab(
+  tabKey,
+  { shouldScroll = false, withLoading = false, urlMode = "push" } = {}
+) {
+  const validTabs = (state.menus?.tabs || []).map((t) => t.id);
+  const tab = validTabs.includes(tabKey) ? tabKey : "home";
+  const inSubmenu =
+    (tab === "photos" && Boolean(state.selectedAlbumId)) ||
+    (tab === "sns" && Boolean(state.selectedSnsPlatform));
+  const isSameLocation = state.activeTab === tab && !inSubmenu;
+  if (withLoading && isSameLocation) {
+    if (shouldScroll) scrollMainToTop("smooth");
+    return;
+  }
+
+  detachChatLogScroll();
+  closeReelViewer(ctx, { syncUrl: false });
+  state.activeTab = tab;
+  state.selectedAlbumId = null;
+  state.selectedSnsPlatform = null;
+  state.selectedIgPostId = null;
+  state.selectedIgReelId = null;
+  state.selectedRnPostId = null;
+  state.igSubTab = "feed";
+  state.igChannelOpen = false;
+  state.rnSlideIndex = 0;
+  state.customSubFilter = "all";
+  state.mediaType = tab === "photos" ? "photo" : tab === "videos" ? "video" : "all";
+  state.category = "all";
+
+  if (els.mainTabbar) {
+    els.mainTabbar.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
+      const isActive = b.dataset.tab === tab;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", String(isActive));
+    });
+  }
+
+  updateAppBar();
+  renderVideosChrome(ctx);
+  if (urlMode) syncUrlPath(urlMode);
+  if (shouldScroll) scrollMainToTop("instant");
+
+  if (withLoading) {
+    els.navLoader.hidden = false;
+    els.grid.hidden = true;
+    els.emptyState.hidden = true;
+    await ensureCurrentRouteDataLoaded();
+    runWithTransition(() => renderGrid(), 120);
+  } else {
+    await ensureCurrentRouteDataLoaded();
+    renderGrid();
+  }
+}
+
+/* =========================================================
+   Common Views (Home, SNS Menu, Custom Tabs, List Items)
+   ========================================================= */
+function getCustomSnsItems(subId) {
+  return getItemsForChannel(subId)
+    .filter((doc) => {
+      const d = doc.data || {};
+      return (
+        String(d.channel || "").toLowerCase() === subId.toLowerCase() ||
+        String(d.category || "").toLowerCase() === subId.toLowerCase()
+      );
+    })
+    .sort((a, b) =>
+      -(String(a.data?.date || "").localeCompare(String(b.data?.date || "")) ||
+        String(a.id).localeCompare(String(b.id)))
+    );
+}
+
+function getCustomTabItems(tabId) {
+  return getItemsForChannel(tabId)
+    .filter((doc) => {
+      const d = doc.data || {};
+      const matchTab =
+        String(d.channel || "").toLowerCase() === tabId.toLowerCase() ||
+        String(d.category || "").toLowerCase() === tabId.toLowerCase();
+      if (!matchTab) return false;
+      if (state.customSubFilter !== "all") {
+        return String(d.customSubmenu || "") === state.customSubFilter;
+      }
+      return true;
+    })
+    .sort((a, b) =>
+      -(String(a.data?.date || "").localeCompare(String(b.data?.date || "")) ||
+        String(a.id).localeCompare(String(b.id)))
+    );
+}
+
+function getFilteredItems() {
+  const allItems = getItemsForChannel("all");
+  const filtered = allItems.filter((doc) => {
+    const d = doc.data || {};
+    if (state.mediaType !== "all" && (d.mediaType || "photo") !== state.mediaType) return false;
+    if (state.category !== "all" && d.category !== state.category) return false;
+    if (state.tag) {
+      const tags = Array.isArray(d.tags) ? d.tags : [];
+      if (!tags.some((t) => t.toLowerCase() === state.tag.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    const da = String(a.data?.date || "");
+    const db = String(b.data?.date || "");
+    return -(da.localeCompare(db) || String(a.id).localeCompare(String(b.id)));
+  });
+
+  return filtered;
+}
+
+function renderSnsMenu() {
+  const subs = state.menus?.submenus?.sns || [];
+  const igItems = getItemsForChannel("instagram");
+  const igCount = getInstagramPosts(igItems).length;
+  const setlogCount = countChatLogMessages(getSetlogGroups(getItemsForChannel("setlog")));
+  const rnCount = getRednotePosts(getItemsForChannel("rednote")).length;
+
+  els.grid.className = "sns-menu-list";
+  els.grid.innerHTML = subs
+    .map((sub) => {
+      if (sub.id === "instagram") {
+        return `
+          <article class="sns-menu-row" data-sns-platform="instagram" tabindex="0" role="button">
+            <div class="sns-platform-badge ig" aria-hidden="true">
+              <img src="/assets/instagram-icon.jpg" alt="" />
+            </div>
+            <div class="sns-menu-info">
+              <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
+              <span class="sns-menu-sub">${igCount} Posts</span>
+            </div>
+            <span class="album-chevron" aria-hidden="true">›</span>
+          </article>
+        `;
+      }
+      if (sub.id === "setlog") {
+        return `
+          <article class="sns-menu-row" data-sns-platform="setlog" tabindex="0" role="button">
+            <div class="sns-platform-badge setlog" aria-hidden="true">
+              <img src="/assets/setlog-icon.jpg" alt="" />
+            </div>
+            <div class="sns-menu-info">
+              <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
+              <span class="sns-menu-sub">${setlogCount} Logs</span>
+            </div>
+            <span class="album-chevron" aria-hidden="true">›</span>
+          </article>
+        `;
+      }
+      if (sub.id === "rednote") {
+        return `
+          <article class="sns-menu-row" data-sns-platform="rednote" tabindex="0" role="button">
+            <div class="sns-platform-badge rednote" aria-hidden="true">
+              <img src="/assets/rednote-icon.jpg" alt="" />
+            </div>
+            <div class="sns-menu-info">
+              <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
+              <span class="sns-menu-sub">${rnCount} Notes</span>
+            </div>
+            <span class="album-chevron" aria-hidden="true">›</span>
+          </article>
+        `;
+      }
+      const customCount = getCustomSnsItems(sub.id).length;
+      return `
+        <article class="sns-menu-row" data-sns-platform="${escapeHtml(sub.id)}" tabindex="0" role="button">
+          <div class="sns-platform-badge custom" aria-hidden="true">${getMenuIconSvg("at")}</div>
+          <div class="sns-menu-info">
+            <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
+            <span class="sns-menu-sub">${customCount} Posts</span>
+          </div>
+          <span class="album-chevron" aria-hidden="true">›</span>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderSnsView({ append = false } = {}) {
+  els.activeTagBar.hidden = true;
+  els.emptyState.hidden = true;
+
+  if (!state.selectedSnsPlatform) {
+    detachChatLogScroll();
+    updateInfiniteSentinel(false);
+    renderSnsMenu();
+    return;
+  }
+  if (state.selectedSnsPlatform === "instagram") {
+    renderInstagramView(ctx, { append });
+    return;
+  }
+  if (state.selectedSnsPlatform === "setlog") {
+    renderSetlogView(ctx, { append });
+    return;
+  }
+  if (state.selectedSnsPlatform === "rednote") {
+    detachChatLogScroll();
+    renderRednoteView(ctx, { append });
+    return;
+  }
+
+  detachChatLogScroll();
+  const customItems = getCustomSnsItems(state.selectedSnsPlatform);
+  if (customItems.length === 0) {
+    els.grid.innerHTML = "";
+    els.emptyState.hidden = false;
+    els.emptyDesc.textContent = "아직 등록된 항목이 없습니다.";
+    state.renderedCount = 0;
+    updateInfiniteSentinel(hasMoreForChannel(state.selectedSnsPlatform));
+    return;
+  }
+  els.emptyState.hidden = true;
+  renderListItems(customItems, { append });
+}
+
+function mediaTypeLabel(type) {
+  if (type === "video") return "영상";
+  if (type === "note") return "글";
+  return "사진";
+}
+
+function avatarIconSvg(type) {
+  if (type === "video") {
+    return `<svg class="avatar-icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg>`;
+  }
+  if (type === "note") {
+    return `<svg class="avatar-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>`;
+  }
+  return `<svg class="avatar-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>`;
+}
+
+function buildPreviewSnippet(d, imagesCount, isVideo) {
+  if (d.description && d.description.trim()) return d.description.trim();
+  if (isVideo) return `${detectPlatformLabel(d.videoUrl)} 영상을 보냈습니다`;
+  if (imagesCount > 1) return `사진 ${imagesCount}장을 보냈습니다`;
+  if (imagesCount === 1) return "사진을 보냈습니다";
+  const tags = Array.isArray(d.tags) ? d.tags : [];
+  if (tags.length > 0) return tags.map((t) => `#${t}`).join(" ");
+  return d.category || "아카이브 항목";
+}
+
+function renderListItems(items, { append = false } = {}) {
+  const start = append ? state.renderedCount : 0;
+  const end = Math.min(items.length, state.visibleCount);
+  const slice = items.slice(start, end);
+
+  const html = slice
+    .map((doc) => {
+      const d = doc.data || {};
+      const cover = resolveCoverImage(d);
+      const imagesCount = Array.isArray(d.images) ? d.images.length : 0;
+      const isVideo = d.mediaType === "video" || Boolean(d.videoUrl);
+      const typeClass =
+        d.mediaType === "note"
+          ? "avatar-note"
+          : isVideo
+            ? "avatar-video"
+            : "avatar-photo";
+
+      const avatarHtml = cover
+        ? `
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" />
+          ${isVideo ? `<span class="avatar-play-dot" aria-hidden="true">▶</span>` : ""}
+        `
+        : avatarIconSvg(d.mediaType);
+
+      const snippet = buildPreviewSnippet(d, imagesCount, isVideo);
+      const kindTag = d.category || mediaTypeLabel(d.mediaType);
+
+      let rightBadge = "";
+      if (isVideo) rightBadge = `<span class="wa-count-badge video-badge">▶</span>`;
+      else if (imagesCount > 1) rightBadge = `<span class="wa-count-badge">${imagesCount}</span>`;
+
+      return `
+        <article class="chat-row archive-card" data-id="${escapeHtml(doc.id)}" tabindex="0" role="button">
+          <div class="chat-avatar ${cover ? "" : typeClass}">${avatarHtml}</div>
+          <div class="chat-body">
+            <div class="chat-top-line">
+              <h3 class="chat-title">${escapeHtml(d.title || "제목 없음")}</h3>
+              <span class="chat-date">${escapeHtml(formatShortDate(d.date))}</span>
+            </div>
+            <div class="chat-bottom-line">
+              <p class="chat-preview">
+                <span class="chat-check" aria-hidden="true">✓✓</span><span class="chat-kind-tag">[${escapeHtml(kindTag)}]</span>${escapeHtml(snippet)}
+              </p>
+              <div class="chat-right-meta">
+                ${rightBadge}
+                <span class="chat-chevron" aria-hidden="true">›</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  if (append) {
+    if (html) els.grid.insertAdjacentHTML("beforeend", html);
+  } else {
+    els.grid.className = "chat-list";
+    els.grid.innerHTML = html;
+  }
+  state.renderedCount = end;
+  updateInfiniteSentinel(end < items.length);
+}
+
+function renderHomeProfile() {
+  els.activeTagBar.hidden = true;
+  els.emptyState.hidden = true;
+  updateInfiniteSentinel(false);
+
+  const profile = SITE_CONFIG.profile || {};
+  const photoUrl = profile.photoUrl || PROFILE_AVATAR;
+  const name = profile.name || "정예나";
+  const birth = profile.birth || "";
+
+  els.grid.className = "home-profile-view";
+  els.grid.innerHTML = `
+    <section class="home-profile-header" aria-label="프로필">
+      <div class="home-profile-photo">
+        <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(name)}" />
+      </div>
+      <div class="home-profile-bio">
+        <h2 class="home-profile-name">${escapeHtml(name)}</h2>
+        ${birth ? `<p class="home-profile-birth">${escapeHtml(birth)}</p>` : ""}
+      </div>
+    </section>
+  `;
+}
+
+function renderCustomTabView(tabId, { append = false } = {}) {
+  els.activeTagBar.hidden = true;
+  const subs = state.menus?.submenus?.[tabId] || [];
+  const items = getCustomTabItems(tabId);
+
+  const subbarHtml =
+    subs.length > 0
+      ? `<div class="videos-year-bar custom-sub-bar">
+          <button type="button" class="year-chip ${state.customSubFilter === "all" ? "active" : ""}" data-custom-sub="all">All</button>
+          ${subs
+            .map(
+              (s) =>
+                `<button type="button" class="year-chip ${state.customSubFilter === s.id ? "active" : ""}" data-custom-sub="${escapeHtml(s.id)}">${escapeHtml(s.label)}</button>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  if (items.length === 0) {
+    els.grid.className = "custom-tab-view";
+    els.grid.innerHTML = subbarHtml;
+    els.emptyState.hidden = false;
+    els.emptyDesc.textContent = "아직 등록된 항목이 없습니다.";
+    state.renderedCount = 0;
+    updateInfiniteSentinel(false);
+    return;
+  }
+
+  els.emptyState.hidden = true;
+  if (append && subs.length > 0) {
+    const listWrap = els.grid.querySelector(".chat-list");
+    const start = state.renderedCount;
+    const end = Math.min(items.length, state.visibleCount);
+    const slice = items.slice(start, end);
+    if (listWrap && slice.length) {
+      const tmp = document.createElement("div");
+      const prevGrid = els.grid;
+      els.grid = tmp;
+      renderListItems(slice, { append: false });
+      els.grid = prevGrid;
+      listWrap.insertAdjacentHTML("beforeend", tmp.innerHTML);
+    }
+    state.renderedCount = end;
+    updateInfiniteSentinel(end < items.length);
+    return;
+  }
+
+  if (subs.length > 0) {
+    const end = Math.min(items.length, state.visibleCount);
+    const tmp = document.createElement("div");
+    const prevGrid = els.grid;
+    els.grid = tmp;
+    renderListItems(items, { append: false });
+    els.grid = prevGrid;
+    els.grid.className = "custom-tab-view";
+    els.grid.innerHTML = `${subbarHtml}<div class="chat-list">${tmp.innerHTML}</div>`;
+    state.renderedCount = end;
+    updateInfiniteSentinel(end < items.length);
+    return;
+  }
+
+  renderListItems(items, { append });
+}
+
+function getCurrentViewKey() {
+  return [
+    state.activeTab,
+    state.selectedAlbumId || "",
+    state.albumSort,
+    state.selectedSnsPlatform || "",
+    state.igSubTab || "feed",
+    state.igChannelOpen ? "1" : "0",
+    state.selectedIgPostId || "",
+    state.selectedIgReelId || "",
+    state.selectedRnPostId || "",
+    state.videoSubTab,
+    state.videoYear,
+    state.customSubFilter,
+    state.tag,
+  ].join("|");
+}
+
+function updateInfiniteSentinel(hasMore) {
+  state.hasMoreInView = Boolean(hasMore);
+  if (els.infiniteSentinel) {
+    els.infiniteSentinel.hidden = !state.hasMoreInView;
+  }
+}
+
+function renderGrid({ append = false } = {}) {
+  const nextKey = getCurrentViewKey();
+  if (!append || nextKey !== state.viewKey) {
+    state.viewKey = nextKey;
+    state.visibleCount = PAGE_SIZE;
+    state.renderedCount = 0;
+    state.userScrolled = false;
+    append = false;
+  }
+
+  if (state.activeTab === "photos") {
+    renderPhotosView(ctx, { append });
+    return;
+  }
+  if (state.activeTab === "videos") {
+    renderVideosView(ctx, { append });
+    return;
+  }
+  if (state.activeTab === "sns") {
+    renderSnsView({ append });
+    return;
+  }
+  if (state.activeTab === "musics") {
+    renderMusicsView(ctx, { append });
+    return;
+  }
+  if (state.activeTab === "home" && !state.tag) {
+    renderHomeProfile();
+    return;
+  }
+  if (state.activeTab !== "home") {
+    renderCustomTabView(state.activeTab, { append });
+    return;
+  }
+
+  const items = getFilteredItems();
+  if (state.tag) {
+    els.activeTagBtn.textContent = `#${state.tag} ×`;
+    els.activeTagBar.hidden = false;
+  } else {
+    els.activeTagBar.hidden = true;
+  }
+
+  if (items.length === 0) {
+    els.grid.innerHTML = "";
+    els.emptyState.hidden = false;
+    els.emptyDesc.textContent = "이 메뉴에 표시할 항목이 아직 없습니다.";
+    state.renderedCount = 0;
+    updateInfiniteSentinel(false);
+    return;
+  }
+
+  els.emptyState.hidden = true;
+  renderListItems(items, { append });
+}
+
+/* =========================================================
+   Infinite Scroll (Downward Views)
+   ========================================================= */
+async function loadMoreForCurrentView() {
+  if (
+    state.isLoadingMore ||
+    !state.hasMoreInView ||
+    els.grid.hidden ||
+    !els.infiniteSentinel
+  ) {
+    return;
+  }
+  state.isLoadingMore = true;
+  const expectedKey = state.viewKey;
+  const nextTarget = state.visibleCount + PAGE_SIZE;
+
+  try {
+    if (state.viewKey !== expectedKey) return;
+    const prevCount = state.renderedCount;
+    state.visibleCount = nextTarget;
+    renderGrid({ append: true });
+    if (state.activeTab === "videos") renderVideosChrome(ctx);
+    if (state.renderedCount === prevCount) {
+      updateInfiniteSentinel(false);
+    }
+  } finally {
+    state.isLoadingMore = false;
+  }
+}
+
+function setupInfiniteScroll() {
+  if (!els.infiniteSentinel || !els.waMain) return;
+
+  const triggerIfNearBottom = () => {
+    if (!state.hasMoreInView || state.isLoadingMore || els.grid.hidden) return;
+    const remaining =
+      els.waMain.scrollHeight - (els.waMain.scrollTop + els.waMain.clientHeight);
+    if (remaining < 260) {
+      loadMoreForCurrentView();
+    }
+  };
+
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!state.userScrolled && state.renderedCount >= PAGE_SIZE) return;
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMoreForCurrentView();
+        }
+      },
+      { root: els.waMain, rootMargin: "0px 0px 260px 0px", threshold: 0.01 }
+    );
+    observer.observe(els.infiniteSentinel);
+  }
+
+  let scrollTicking = false;
+  els.waMain.addEventListener(
+    "scroll",
+    () => {
+      if (els.waMain.scrollTop > 16) state.userScrolled = true;
+      if (scrollTicking || !state.hasMoreInView || state.isLoadingMore) return;
+      scrollTicking = true;
+      requestAnimationFrame(() => {
+        scrollTicking = false;
+        if (state.userScrolled) triggerIfNearBottom();
+      });
+    },
+    { passive: true }
+  );
+
+  els.waMain.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.deltaY > 0) {
+        state.userScrolled = true;
+        triggerIfNearBottom();
+      }
+    },
+    { passive: true }
+  );
+
+  els.infiniteSentinel.addEventListener("click", () => {
+    state.userScrolled = true;
+    loadMoreForCurrentView();
+  });
+}
+
+/* =========================================================
+   Common Modals (Short Clip, Photo Lightbox, Secret Video, Detail Modal)
+   ========================================================= */
+function openShortClip({ title, sub, videoUrl, poster, caption, limitSec = null }) {
+  state.clipLimitSec = limitSec;
+  const isSetlog = limitSec === 2;
+  els.clipModal.classList.toggle("is-setlog-clip", isSetlog);
+
+  els.clipTitle.textContent = title || "Video";
+  els.clipSub.textContent = sub || "";
+  els.clipCaption.textContent = caption || "";
+  els.clipTimer.textContent = limitSec ? `0:00 / 0:0${limitSec}` : "0:00";
+
+  els.clipVideo.pause();
+  els.clipVideo.muted = false;
+  els.clipVideo.volume = 1;
+  els.clipVideo.controls = !isSetlog;
+  els.clipVideo.loop = true;
+  els.clipVideo.poster = poster || "";
+  els.clipVideo.src = videoUrl;
+  els.clipVideo.currentTime = 0;
+  els.clipModal.hidden = false;
+
+  const playPromise = els.clipVideo.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch(() => {
+      els.clipVideo.muted = true;
+      els.clipVideo.play().catch(() => {});
+    });
+  }
+}
+
+function closeShortClip() {
+  els.clipVideo.pause();
+  els.clipVideo.removeAttribute("src");
+  els.clipVideo.load();
+  els.clipModal.hidden = true;
+}
+
+function renderLightbox() {
+  const photos = state.lightboxPhotos;
+  if (!photos.length) return;
+  const idx = Math.max(0, Math.min(state.lightboxIndex, photos.length - 1));
+  state.lightboxIndex = idx;
+  const photo = photos[idx];
+
+  const yearStr = extractYear(photo.date);
+  const yearNum = Number(yearStr);
+  const displayDate =
+    yearNum >= 2025
+      ? photo.date
+        ? formatDate(photo.date)
+        : ""
+      : yearStr || photo.date || "";
+
+  els.lightboxImg.src = photo.fullUrl || photo.url;
+  els.lightboxImg.alt = photo.hideTitle ? displayDate || "Selfie" : photo.title || "Photo";
+  if (photo.hideTitle) {
+    els.lightboxTitle.textContent = displayDate;
+    els.lightboxSub.textContent = "";
+  } else {
+    els.lightboxTitle.textContent = photo.title || "Photo";
+    els.lightboxSub.textContent = displayDate;
+  }
+  els.lightboxCounter.textContent = `${idx + 1} / ${photos.length}`;
+  els.lightboxPrev.hidden = idx <= 0;
+  els.lightboxNext.hidden = idx >= photos.length - 1;
+}
+
+function openLightbox(photos, index) {
+  if (!photos || !photos.length) return;
+  state.lightboxPhotos = photos;
+  state.lightboxIndex = index;
+  renderLightbox();
+  els.lightbox.hidden = false;
+}
+
+function closeLightbox() {
+  els.lightbox.hidden = true;
+  els.lightboxImg.src = "";
+  state.lightboxPhotos = [];
+}
+
+function openSecretVideoModal(doc) {
+  if (!els.secretModal) return;
+  state.pendingSecretDoc = doc;
+  els.secretPwInput.value = "";
+  els.secretError.hidden = true;
+  els.secretError.textContent = "";
+  els.secretModal.hidden = false;
+  requestAnimationFrame(() => els.secretPwInput.focus());
+}
+
+function closeSecretVideoModal() {
+  if (!els.secretModal) return;
+  state.pendingSecretDoc = null;
+  els.secretPwInput.value = "";
+  els.secretError.hidden = true;
+  els.secretError.textContent = "";
+  els.secretModal.hidden = true;
+}
+
+function applyVideoRatioToWrap(wrap, width, height) {
+  if (!wrap || !width || !height) return;
+  const ratio = width / height;
+  if (!Number.isFinite(ratio) || ratio <= 0) return;
+  wrap.style.setProperty("--video-ratio", String(ratio));
+  wrap.style.aspectRatio = `${width} / ${height}`;
+  wrap.classList.toggle("vertical", height > width);
+}
+
+function renderModalStage() {
+  const doc = state.selectedItem;
+  if (!doc) return;
+  const d = doc.data || {};
+  const images = Array.isArray(d.images) ? d.images.filter(isSafeHttpUrl) : [];
+  const ytId = extractYouTubeId(d.videoUrl);
+  const directVideo = isDirectVideoFile(d.videoUrl);
+  const mainBubble = els.modalStage.closest(".chat-bubble");
+  const verticalClass = isVerticalVideoItem(state.menus, d) ? " vertical" : "";
+
+  if (directVideo) {
+    if (mainBubble) mainBubble.classList.add("has-media");
+    els.modalStage.hidden = false;
+    const poster = resolveCoverImage(d);
+    els.modalStage.innerHTML = `
+      <div class="video-embed-wrap is-direct-video${verticalClass}">
+        <video controls playsinline ${poster ? `poster="${escapeHtml(poster)}"` : ""}>
+          <source src="${escapeHtml(d.videoUrl)}" />
+        </video>
+      </div>
+    `;
+    const wrapEl = els.modalStage.querySelector(".video-embed-wrap");
+    const videoEl = els.modalStage.querySelector("video");
+    if (videoEl && wrapEl) {
+      videoEl.addEventListener("loadedmetadata", () => {
+        if (videoEl.videoWidth && videoEl.videoHeight) {
+          applyVideoRatioToWrap(wrapEl, videoEl.videoWidth, videoEl.videoHeight);
+        }
+      });
+    }
+    els.modalThumbs.hidden = true;
+    return;
+  }
+
+  if (ytId) {
+    if (mainBubble) mainBubble.classList.add("has-media");
+    els.modalStage.hidden = false;
+    els.modalStage.innerHTML = `
+      <div class="video-embed-wrap${verticalClass}">
+        <iframe
+          src="${escapeHtml(getYouTubeEmbedUrl(ytId))}"
+          title="${escapeHtml(d.title || "YouTube Video")}"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowfullscreen
+        ></iframe>
+      </div>
+    `;
+    els.modalThumbs.hidden = true;
+    return;
+  }
+
+  if (images.length > 0) {
+    if (mainBubble) mainBubble.classList.add("has-media");
+    els.modalStage.hidden = false;
+    const idx = Math.max(0, Math.min(state.selectedImageIndex, images.length - 1));
+    state.selectedImageIndex = idx;
+    const showPrev = idx > 0;
+    const showNext = idx < images.length - 1;
+
+    els.modalStage.innerHTML = `
+      <img src="${escapeHtml(images[idx])}" alt="${escapeHtml(d.title || "")}" />
+      ${showPrev ? `<button type="button" class="stage-nav prev" id="stage-prev" aria-label="이전 사진">‹</button>` : ""}
+      ${showNext ? `<button type="button" class="stage-nav next" id="stage-next" aria-label="다음 사진">›</button>` : ""}
+      ${images.length > 1 ? `<span class="stage-counter">${idx + 1} / ${images.length}</span>` : ""}
+    `;
+
+    if (images.length > 1) {
+      const prevBtn = document.getElementById("stage-prev");
+      if (prevBtn) {
+        prevBtn.onclick = () => {
+          if (idx > 0) {
+            state.selectedImageIndex = idx - 1;
+            renderModalStage();
+          }
+        };
+      }
+      const nextBtn = document.getElementById("stage-next");
+      if (nextBtn) {
+        nextBtn.onclick = () => {
+          if (idx < images.length - 1) {
+            state.selectedImageIndex = idx + 1;
+            renderModalStage();
+          }
+        };
+      }
+
+      els.modalThumbs.hidden = false;
+      els.modalThumbs.innerHTML = images
+        .map(
+          (url, i) => `
+          <button type="button" class="modal-thumb ${i === idx ? "active" : ""}" data-thumb-index="${i}">
+            <img src="${escapeHtml(url)}" alt="미리보기 ${i + 1}" />
+          </button>
+        `
+        )
+        .join("");
+    } else {
+      els.modalThumbs.hidden = true;
+    }
+    return;
+  }
+
+  const cover = resolveCoverImage(d);
+  if (cover && d.videoUrl) {
+    if (mainBubble) mainBubble.classList.add("has-media");
+    els.modalStage.hidden = false;
+    els.modalStage.innerHTML = `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" />`;
+    els.modalThumbs.hidden = true;
+    return;
+  }
+
+  if (mainBubble) mainBubble.classList.remove("has-media");
+  els.modalStage.hidden = true;
+  els.modalStage.innerHTML = "";
+  els.modalThumbs.hidden = true;
+}
+
+function openDocWithSecretCheck(doc) {
+  if (!doc) return;
+  const isLocked = Boolean(doc.data?.isSecret) && !state.unlockedVideoIds.has(doc.id);
+  if (isLocked) {
+    openSecretVideoModal(doc);
+    return;
+  }
+  openModal(doc);
+}
+
+function openModal(doc) {
+  state.selectedItem = doc;
+  state.selectedImageIndex = 0;
+
+  const d = doc.data || {};
+  const cover = resolveCoverImage(d);
+
+  els.modalAvatar.innerHTML = cover
+    ? `<img src="${escapeHtml(cover)}" alt="" />`
+    : avatarIconSvg(d.mediaType);
+
+  els.modalTitle.textContent = d.title || "제목 없음";
+  els.modalMeta.innerHTML = `
+    <span>${escapeHtml(mediaTypeLabel(d.mediaType))}</span>
+    <span>·</span>
+    <span>${escapeHtml(d.category || "기타")}</span>
+    ${d.sourceName ? `<span>·</span><span>${escapeHtml(d.sourceName)}</span>` : ""}
+  `;
+
+  els.modalDatePill.textContent = d.date ? formatDate(d.date) : SITE_CONFIG.siteTitle;
+  els.modalSender.textContent = d.sourceName || d.category || SITE_CONFIG.siteTitle;
+  els.modalTime.textContent = formatShortDate(d.date) || SITE_CONFIG.siteTitle;
+  els.modalDesc.textContent = d.description || "";
+  els.modalDesc.hidden = !d.description;
+
+  const actions = [];
+  if (isSafeHttpUrl(d.videoUrl)) {
+    actions.push(
+      `<a class="btn btn-primary btn-sm" href="${escapeHtml(d.videoUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(detectPlatformLabel(d.videoUrl))}에서 보기 ↗</a>`
+    );
+  }
+  if (isSafeHttpUrl(d.sourceUrl) && d.sourceUrl !== d.videoUrl) {
+    actions.push(
+      `<a class="btn btn-sm" href="${escapeHtml(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">원본 출처 ↗</a>`
+    );
+  }
+  const isRealDoc =
+    Boolean(doc.id) &&
+    !String(doc.id).startsWith("sample-") &&
+    !String(doc.id).startsWith("demo-");
+  if (state.admin && isRealDoc) {
+    actions.push(
+      `<a class="btn btn-primary btn-sm" href="/admin?edit=${encodeURIComponent(doc.id)}">수정하기</a>`
+    );
+  }
+  actions.push(`<button type="button" class="btn btn-sm" id="copy-link-btn">링크 복사</button>`);
+
+  els.modalActions.innerHTML = actions.join("");
+  document.getElementById("copy-link-btn").onclick = async () => {
+    const shareUrl = `${window.location.origin}${window.location.pathname}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      document.getElementById("copy-link-btn").textContent = "복사 완료!";
+    } catch {
+      window.prompt("아래 링크를 복사하세요:", shareUrl);
+    }
+  };
+
+  renderModalStage();
+  els.modal.hidden = false;
+}
+
+function closeModal() {
+  state.selectedItem = null;
+  els.modal.hidden = true;
+  els.modalStage.innerHTML = "";
+}
+
+function getAllKnownVideoById(id) {
+  if (state.itemsById.has(id)) return state.itemsById.get(id);
+  for (const section of Object.values(VIDEO_SECTIONS)) {
+    const found = section.samples.find((it) => it.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/* =========================================================
+   Shared Module Context
+   ========================================================= */
+const ctx = {
+  state,
+  els,
+  PAGE_SIZE,
+  PROFILE_AVATAR,
+  getItemsForChannel,
+  hasMoreForChannel,
+  updateInfiniteSentinel,
+  updateAppBar,
+  syncUrlPath,
+  scrollMainToTop,
+  runWithTransition,
+  renderGrid,
+  openLightbox,
+  openShortClip,
+  openModal,
+  openSecretVideoModal,
+  getAllKnownVideoById,
+};
+
+/* =========================================================
+   Grid Event Dispatcher
+   ========================================================= */
+async function handleGridInteraction(target, event) {
+  if (handleMusicsInteraction(ctx, target, event)) return;
+
+  // SNS 플랫폼 메뉴 선택
+  const snsRow = target.closest(".sns-menu-row");
+  if (snsRow) {
+    state.selectedSnsPlatform = snsRow.dataset.snsPlatform;
+    state.selectedIgPostId = null;
+    state.selectedIgReelId = null;
+    state.selectedRnPostId = null;
+    state.igSubTab = "feed";
+    state.igChannelOpen = false;
+    updateAppBar();
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    els.navLoader.hidden = false;
+    els.grid.hidden = true;
+    await ensureCurrentRouteDataLoaded();
+    runWithTransition(() => renderGrid(), 120);
+    return;
+  }
+
+  if (handleInstagramInteraction(ctx, target)) return;
+
+  // Setlog 말풍선 인터랙션
+  if (
+    target.closest('[data-chatlog-scope="setlog"]') &&
+    handleChatLogInteraction(target, {
+      getGroups: () => getSetlogGroups(getItemsForChannel("setlog")),
+      openShortClip,
+      openLightbox,
+      limitSec: 2,
+    })
+  ) {
+    return;
+  }
+
+  if (handleRednoteInteraction(ctx, target)) return;
+  if (handlePhotosInteraction(ctx, target)) return;
+
+  const customSubBtn = target.closest("[data-custom-sub]");
+  if (customSubBtn) {
+    const nextSub = customSubBtn.dataset.customSub;
+    if (state.customSubFilter !== nextSub) {
+      state.customSubFilter = nextSub;
+      renderGrid();
+    }
+    return;
+  }
+
+  if (handleVideosInteraction(ctx, target)) return;
+
+  const card = target.closest(".archive-card");
+  if (card) {
+    const found = state.itemsById.get(card.dataset.id);
+    if (found) openDocWithSecretCheck(found);
+  }
+}
+
+/* =========================================================
+   Route Parsing & Lifecycle
+   ========================================================= */
+function applyRouteFromLocation({ syncUrl = true } = {}) {
+  const params = new URLSearchParams(window.location.search);
+  const queryRoute = params.get("route");
+  const rawPath = queryRoute || window.location.pathname || "/";
+  const cleanPath = rawPath.replace(/\/index\.html$/i, "").replace(/^\/+|\/+$/g, "");
+  const rawSegments = cleanPath ? cleanPath.split("/").map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  }) : [];
+
+  const hashTabMatch = window.location.hash.match(/^#tab=([a-z]+)$/i);
+  let first = (rawSegments[0] || (hashTabMatch ? hashTabMatch[1] : "home")).toLowerCase();
+  if (first === "video") first = "videos";
+  const second = (rawSegments[1] || "").toLowerCase();
+  const third = rawSegments[2] || "";
+  const fourth = rawSegments[3] || "";
+
+  const validTabs = (state.menus?.tabs || []).map((t) => t.id);
+  const tab = validTabs.includes(first) ? first : "home";
+
+  detachChatLogScroll();
+  closeReelViewer(ctx, { syncUrl: false });
+  state.activeTab = tab;
+  state.selectedAlbumId = null;
+  state.selectedSnsPlatform = null;
+  state.selectedIgPostId = null;
+  state.selectedIgReelId = null;
+  state.selectedRnPostId = null;
+  state.igSubTab = "feed";
+  state.igChannelOpen = false;
+  state.rnSlideIndex = 0;
+  state.customSubFilter = "all";
+
+  if (tab === "photos") {
+    state.mediaType = "photo";
+    state.category = "all";
+    const matchedAlbum = getPhotoAlbums(state.menus).find(
+      (a) => a.id.toLowerCase() === second
+    );
+    if (matchedAlbum) {
+      state.selectedAlbumId = matchedAlbum.id;
+    }
+  } else if (tab === "sns") {
+    state.mediaType = "all";
+    state.category = "all";
+    const validSns = (state.menus?.submenus?.sns || []).map((s) => s.id);
+    if (validSns.includes(second)) {
+      state.selectedSnsPlatform = second;
+      if (second === "instagram" && third) {
+        const lowerThird = third.toLowerCase();
+        if (lowerThird === "channel") {
+          state.igChannelOpen = true;
+        } else if (lowerThird === "reels") {
+          state.igSubTab = "reels";
+          if (fourth) {
+            state.selectedIgReelId = fourth;
+          }
+        } else {
+          state.selectedIgPostId = third;
+        }
+      } else if (second === "rednote" && third) {
+        state.selectedRnPostId = third;
+      }
+    }
+  } else if (tab === "videos") {
+    state.mediaType = "video";
+    state.category = "all";
+    const videoSubs = getVideoSectionsList(state.menus);
+    const matchedVideoSub = videoSubs.find((s) => s.id.toLowerCase() === second);
+    if (matchedVideoSub) {
+      state.videoSubTab = matchedVideoSub.id;
+    } else if (videoSubs[0]) {
+      state.videoSubTab = videoSubs[0].id;
+    }
+  } else {
+    state.mediaType = "all";
+    state.category = "all";
+  }
+
+  renderMainTabbar();
+  updateAppBar();
+  renderVideosChrome(ctx);
+
+  if (syncUrl) {
+    syncUrlPath("replace");
+  }
+}
+
+function applyBranding() {
+  document.title = SITE_CONFIG.siteTitle;
+  els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
+  updateAppBar();
+
+  els.quickLinks.innerHTML = (SITE_CONFIG.quickLinks || [])
+    .filter((link) => isSafeHttpUrl(link.url))
+    .map(
+      (link) =>
+        `<a class="topbar-link" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>`
+    )
+    .join(`<span class="topbar-divider">|</span>`);
+}
+
+function updateAdminAccessUI() {
+  const isAdmin = Boolean(state.admin);
+  if (els.emptyUploadBtn) {
+    els.emptyUploadBtn.hidden = !isAdmin;
+    els.emptyUploadBtn.setAttribute("href", "/admin");
+  }
+  if (els.topbarAddBtn) {
+    els.topbarAddBtn.setAttribute("href", isAdmin ? "/admin" : "/login");
+    els.topbarAddBtn.title = isAdmin ? "글쓰기 / 수정" : "로그인";
+    els.topbarAddBtn.setAttribute("aria-label", isAdmin ? "글쓰기 및 수정" : "로그인");
+  }
+}
+
+async function initAuthSession() {
+  state.naru = await getNaruClient();
+  if (!state.naru) {
+    state.admin = null;
+    updateAdminAccessUI();
+    return;
+  }
+  try {
+    state.admin = await state.naru.auth.session();
+  } catch (err) {
+    console.warn("세션 조회 실패:", err);
+    state.admin = null;
+  }
+  updateAdminAccessUI();
+}
+
+function bindEvents() {
+  els.brandHomeLink?.addEventListener("click", (e) => {
+    if (window.location.protocol === "file:") return;
+    e.preventDefault();
+    setActiveTab("home", { shouldScroll: true, withLoading: true });
+  });
+
+  els.mainTabbar?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".tab-btn[data-tab]");
+    if (!btn) return;
+    setActiveTab(btn.dataset.tab, { shouldScroll: true, withLoading: true });
+  });
+
+  els.videosSubnav?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".videos-subnav-btn[data-video-sub]");
+    if (!btn) return;
+    const nextSub = btn.dataset.videoSub;
+    if (state.videoSubTab === nextSub) return;
+    state.videoSubTab = nextSub;
+    state.videoYear = "all";
+    renderVideosChrome(ctx);
+    syncUrlPath("push");
+    scrollMainToTop("instant");
+    runWithTransition(() => renderGrid(), 180);
+  });
+
+  window.addEventListener("popstate", async () => {
+    applyRouteFromLocation({ syncUrl: false });
+    await ensureCurrentRouteDataLoaded();
+    renderGrid();
+  });
+
+  els.navBackBtn?.addEventListener("click", goBackFromSubmenu);
+
+  els.albumSortBtn?.addEventListener("click", () => {
+    if (state.activeTab === "photos" && state.selectedAlbumId) {
+      state.albumSort = state.albumSort === "desc" ? "asc" : "desc";
+    } else if (state.activeTab === "videos") {
+      state.videoSort = state.videoSort === "desc" ? "asc" : "desc";
+    }
+    updateAppBar();
+    runWithTransition(() => renderGrid(), 180);
+  });
+
+  els.activeTagBtn?.addEventListener("click", () => {
+    state.tag = "";
+    renderGrid();
+  });
+
+  els.grid?.addEventListener("click", (e) => {
+    handleGridInteraction(e.target, e);
+  });
+
+  els.grid?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const interactive = e.target.closest(
+      "[data-music-play], .sns-menu-row, .ig-grid-cell, .ig-reel-cell, .setlog-media-bubble, .rn-card, .album-row, .photo-grid-item, .video-item-card, .archive-card"
+    );
+    if (!interactive) return;
+    e.preventDefault();
+    handleGridInteraction(interactive, null);
+  });
+
+  bindMusicEvents(ctx);
+  bindInstagramEvents(ctx);
+
+  // Clip Player Events
+  els.clipClose?.addEventListener("click", closeShortClip);
+  els.clipModal?.addEventListener("click", (e) => {
+    if (e.target === els.clipModal) closeShortClip();
+  });
+  els.clipVideo?.addEventListener("timeupdate", () => {
+    const limit = state.clipLimitSec;
+    const cur = els.clipVideo.currentTime || 0;
+    if (limit) {
+      if (cur >= limit) {
+        els.clipVideo.currentTime = 0;
+        const p = els.clipVideo.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+      const sec = Math.min(limit, Math.floor(cur));
+      if (els.clipTimer) els.clipTimer.textContent = `0:0${sec} / 0:0${limit}`;
+    } else {
+      const dur = els.clipVideo.duration;
+      if (els.clipTimer) {
+        els.clipTimer.textContent =
+          Number.isFinite(dur) && dur > 0
+            ? `${formatAudioTime(cur)} / ${formatAudioTime(dur)}`
+            : formatAudioTime(cur);
+      }
+    }
+  });
+
+  // Lightbox Events
+  els.lightboxClose?.addEventListener("click", closeLightbox);
+  els.lightbox?.addEventListener("click", (e) => {
+    if (e.target === els.lightbox) closeLightbox();
+  });
+  els.lightboxPrev?.addEventListener("click", () => {
+    if (state.lightboxIndex > 0) {
+      state.lightboxIndex -= 1;
+      renderLightbox();
+    }
+  });
+  els.lightboxNext?.addEventListener("click", () => {
+    if (state.lightboxIndex < state.lightboxPhotos.length - 1) {
+      state.lightboxIndex += 1;
+      renderLightbox();
+    }
+  });
+
+  // Secret Video Password Modal Events
+  els.secretCancelBtn?.addEventListener("click", closeSecretVideoModal);
+  els.secretModal?.addEventListener("click", (e) => {
+    if (e.target === els.secretModal) closeSecretVideoModal();
+  });
+  els.secretForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const doc = state.pendingSecretDoc;
+    if (!doc) return;
+    const inputPw = els.secretPwInput?.value.trim() || "";
+    const expectedPw = String(doc.data?.secretPassword || "").trim();
+
+    if (!inputPw) {
+      if (els.secretError) {
+        els.secretError.textContent = "비밀번호를 입력해 주세요.";
+        els.secretError.hidden = false;
+      }
+      els.secretPwInput?.focus();
+      return;
+    }
+
+    if (inputPw !== expectedPw) {
+      if (els.secretError) {
+        els.secretError.textContent = "비밀번호가 올바르지 않습니다.";
+        els.secretError.hidden = false;
+      }
+      if (els.secretPwInput) {
+        els.secretPwInput.value = "";
+        els.secretPwInput.focus();
+      }
+      return;
+    }
+
+    state.unlockedVideoIds.add(doc.id);
+    unlockVideoCardInDom(ctx, doc.id);
+    closeSecretVideoModal();
+    const unlockedCard = els.grid?.querySelector(
+      `.video-item-card[data-video-id="${CSS.escape(doc.id)}"]`
+    );
+    if (unlockedCard) {
+      playVideoCardInline(ctx, unlockedCard, doc);
+    } else {
+      openModal(doc);
+    }
+  });
+
+  // Detail Modal Events
+  els.modalClose?.addEventListener("click", closeModal);
+  els.modal?.addEventListener("click", (e) => {
+    if (e.target === els.modal) closeModal();
+  });
+  els.modalThumbs?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-thumb-index]");
+    if (!btn) return;
+    state.selectedImageIndex = Number(btn.dataset.thumbIndex);
+    renderModalStage();
+  });
+
+  // Global Keyboard Shortcuts
+  window.addEventListener("keydown", (e) => {
+    if (els.secretModal && !els.secretModal.hidden) {
+      if (e.key === "Escape") closeSecretVideoModal();
+      return;
+    }
+    if (els.scLyricsModal && !els.scLyricsModal.hidden) {
+      if (e.key === "Escape") closeLyricsModal(ctx);
+      return;
+    }
+    if (els.reelsModal && !els.reelsModal.hidden) {
+      if (e.key === "Escape") closeReelViewer(ctx);
+      return;
+    }
+    if (els.storyModal && !els.storyModal.hidden) {
+      if (e.key === "Escape") closeStoryHighlight(ctx);
+      else if (e.key === "ArrowLeft") stepStoryHighlight(ctx, -1);
+      else if (e.key === "ArrowRight") stepStoryHighlight(ctx, 1);
+      return;
+    }
+    if (els.clipModal && !els.clipModal.hidden) {
+      if (e.key === "Escape") closeShortClip();
+      return;
+    }
+    if (els.lightbox && !els.lightbox.hidden) {
+      if (e.key === "Escape") closeLightbox();
+      else if (e.key === "ArrowLeft" && els.lightboxPrev && !els.lightboxPrev.hidden) {
+        els.lightboxPrev.click();
+      } else if (e.key === "ArrowRight" && els.lightboxNext && !els.lightboxNext.hidden) {
+        els.lightboxNext.click();
+      }
+      return;
+    }
+    if (!els.modal || els.modal.hidden || !state.selectedItem) return;
+    if (e.key === "Escape") {
+      closeModal();
+    } else if (e.key === "ArrowLeft") {
+      document.getElementById("stage-prev")?.click();
+    } else if (e.key === "ArrowRight") {
+      document.getElementById("stage-next")?.click();
+    }
+  });
+}
+
+async function openItemFromHash() {
+  const hashMatch = window.location.hash.match(/^#item=(.+)$/);
+  if (!hashMatch) return;
+  const targetId = decodeURIComponent(hashMatch[1]);
+  let found = getAllKnownVideoById(targetId);
+  if (!found && state.naru) {
+    try {
+      const doc = await state.naru.collection(COLLECTION_NAME).get(targetId);
+      if (doc) {
+        found = doc;
+        state.itemsById.set(doc.id, doc);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (found) openDocWithSecretCheck(found);
+}
+
+async function init() {
+  initInteractionGuards();
+  applyBranding();
+  renderMainTabbar();
+  bindEvents();
+  setupInfiniteScroll();
+  await initAuthSession();
+  state.menus = await loadSiteMenus(state.naru);
+  renderMainTabbar();
+  applyRouteFromLocation({ syncUrl: true });
+  await ensureCurrentRouteDataLoaded();
+  renderGrid();
+  await openItemFromHash();
+}
+
+init();
