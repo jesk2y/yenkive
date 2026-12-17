@@ -5,8 +5,10 @@ node_modules/
 .env
 .env.local
 .env.*.local
+.dev.vars
 
-# Vercel & local data
+# Cloudflare Wrangler / Vercel & local data
+.wrangler/
 .vercel/
 .local-data/
 r2-upload/

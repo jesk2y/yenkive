@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
+    "cf:dev": "wrangler pages dev site",
     "test": "node --test tests/*.test.mjs",
     "sync:r2": "node scripts/sync-r2.mjs",
     "sync:db": "node scripts/sync-db.mjs",
@@ -16,5 +17,8 @@
     "@neondatabase/serverless": "^0.10.4",
     "music-metadata": "^13.2.2",
     "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "wrangler": "^4.175.0"
   }
 }
