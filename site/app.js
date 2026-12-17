@@ -476,7 +476,7 @@ async function ensureCurrentRouteDataLoaded() {
     return;
   }
 
-  // 개별 게시물 URL 직접 접속 시 캐시에 없으면 단건 조회로 보완
+  // 개별 게시물 URL 직접 접속 시 목록 페이지네이션에 없거나 채널 캐시에 누락됐으면 단건 조회(/api/items?id=...)로 보완
   const targetDocId =
     state.activeTab === "sns" && state.selectedSnsPlatform === "instagram"
       ? state.selectedIgPostId || state.selectedIgReelId
@@ -484,7 +484,17 @@ async function ensureCurrentRouteDataLoaded() {
         ? state.selectedRnPostId
         : null;
 
-  if (targetDocId && state.naru && !state.itemsById.has(targetDocId)) {
+  if (!targetDocId) return;
+
+  const cachedDoc = state.itemsById.get(targetDocId);
+  if (cachedDoc && !isSystemDoc(cachedDoc)) {
+    addDocsToCache(chKey, [cachedDoc]);
+    if (resolveSelectedSnsPostRoute()) {
+      return;
+    }
+  }
+
+  if (state.naru) {
     try {
       const doc = await state.naru.collection(COLLECTION_NAME).get(targetDocId);
       if (doc && !isSystemDoc(doc)) {
@@ -492,7 +502,7 @@ async function ensureCurrentRouteDataLoaded() {
         resolveSelectedSnsPostRoute();
       }
     } catch {
-      // ignore 404
+      // ignore 404 or transient lookup error and fall back safely on render
     }
   }
 }
@@ -755,6 +765,7 @@ const pageLoader = createPageLoaderController({
   getViewportEl: () => els.waMain,
 });
 const videoWakeLock = createVideoWakeLockController();
+let userNavigationSeq = 0;
 
 function getCurrentViewLoaderOptions() {
   const isHomeScreen = state.activeTab === "home" && !state.tag;
@@ -847,6 +858,7 @@ function clearGridForExit() {
 }
 
 async function goBackFromSubmenu() {
+  userNavigationSeq += 1;
   if (state.activeTab === "photos" && state.selectedAlbumId) {
     state.selectedAlbumId = null;
     updateAppBar();
@@ -902,6 +914,7 @@ async function goBackFromSubmenu() {
 }
 
 async function openHomeSnsApp(platform, { loadingMs = 300 } = {}) {
+  userNavigationSeq += 1;
   detachChatLogScroll();
   closeReelViewer(ctx, { syncUrl: false });
   state.activeTab = "sns";
@@ -930,14 +943,18 @@ async function openHomeSnsApp(platform, { loadingMs = 300 } = {}) {
     if (els.navLoader) els.navLoader.hidden = true;
     els.emptyState.hidden = true;
   }
-  await ensureCurrentRouteDataLoaded();
-  runWithTransition(() => renderGrid(), 0);
+  try {
+    await ensureCurrentRouteDataLoaded();
+  } finally {
+    runWithTransition(() => renderGrid(), 0);
+  }
 }
 
 async function setActiveTab(
   tabKey,
   { shouldScroll = false, withLoading = false, loadingMs = 120, urlMode = "push" } = {}
 ) {
+  userNavigationSeq += 1;
   const validTabs = (state.menus?.tabs || []).map((t) => t.id);
   const tab = validTabs.includes(tabKey) ? tabKey : "home";
   const inSubmenu =
@@ -990,16 +1007,22 @@ async function setActiveTab(
       if (els.navLoader) els.navLoader.hidden = true;
       els.emptyState.hidden = true;
     }
-    await ensureCurrentRouteDataLoaded();
-    runWithTransition(() => renderGrid(), 0);
+    try {
+      await ensureCurrentRouteDataLoaded();
+    } finally {
+      runWithTransition(() => renderGrid(), 0);
+    }
   } else {
     if (isCurrentChannelDataReady()) {
       renderGrid();
       return;
     }
     pageLoader.show();
-    await ensureCurrentRouteDataLoaded();
-    renderGrid();
+    try {
+      await ensureCurrentRouteDataLoaded();
+    } finally {
+      renderGrid();
+    }
   }
 }
 
@@ -1428,12 +1451,14 @@ function renderGrid({ append = false } = {}) {
     append = false;
   }
 
-  renderActiveViewContent({ append });
-
-  if (!append) {
-    els.grid.hidden = false;
-    if (els.navLoader) els.navLoader.hidden = true;
-    pageLoader.waitAndReveal(getCurrentViewLoaderOptions());
+  try {
+    renderActiveViewContent({ append });
+  } finally {
+    if (!append) {
+      els.grid.hidden = false;
+      if (els.navLoader) els.navLoader.hidden = true;
+      pageLoader.waitAndReveal(getCurrentViewLoaderOptions());
+    }
   }
 }
 
@@ -1890,6 +1915,7 @@ async function handleGridInteraction(target, event) {
   // SNS 플랫폼 메뉴 선택
   const snsRow = target.closest(".sns-menu-row");
   if (snsRow) {
+    userNavigationSeq += 1;
     state.enteredSnsFromHome = false;
     state.selectedSnsPlatform = snsRow.dataset.snsPlatform;
     state.selectedIgPostId = null;
@@ -1904,8 +1930,11 @@ async function handleGridInteraction(target, event) {
       pageLoader.show();
       if (els.navLoader) els.navLoader.hidden = true;
     }
-    await ensureCurrentRouteDataLoaded();
-    runWithTransition(() => renderGrid(), 0);
+    try {
+      await ensureCurrentRouteDataLoaded();
+    } finally {
+      runWithTransition(() => renderGrid(), 0);
+    }
     return;
   }
 
@@ -2140,6 +2169,7 @@ function bindEvents() {
 
   window.addEventListener("popstate", async () => {
     applyRouteFromLocation({ syncUrl: false });
+    userNavigationSeq += 1;
     const hasPendingDetailSlug = Boolean(
       state.selectedIgPostId || state.selectedIgReelId || state.selectedRnPostId
     );
@@ -2150,8 +2180,11 @@ function bindEvents() {
     if (!isCurrentChannelDataReady()) {
       pageLoader.show();
     }
-    await ensureCurrentRouteDataLoaded();
-    renderGrid();
+    try {
+      await ensureCurrentRouteDataLoaded();
+    } finally {
+      renderGrid();
+    }
   });
 
   if (typeof window.matchMedia === "function") {
@@ -2387,11 +2420,13 @@ async function init() {
   bindEvents();
   setupInfiniteScroll();
 
-  const initialViewKey = getCurrentViewKey();
+  const initialNavSeq = userNavigationSeq;
   const isInitialHome = state.activeTab === "home" && !state.tag;
+  let initialRendered = false;
   if (isInitialHome) {
     // 홈 화면은 DB 데이터 없이 캐시 메뉴로 즉시 렌더해 초기 빈 화면 대기 제거
     renderGrid();
+    initialRendered = true;
   }
 
   try {
@@ -2406,14 +2441,16 @@ async function init() {
     const menusChanged = JSON.stringify(loadedMenus) !== prevMenusJson;
     state.menus = loadedMenus;
 
-    if (getCurrentViewKey() === initialViewKey) {
+    if (userNavigationSeq === initialNavSeq) {
       if (menusChanged) {
         applyRouteFromLocation({ syncUrl: true });
         await ensureCurrentRouteDataLoaded();
         renderGrid();
+        initialRendered = true;
       } else if (!isInitialHome) {
         syncUrlPath("replace");
         renderGrid();
+        initialRendered = true;
       } else {
         syncUrlPath("replace");
       }
@@ -2425,6 +2462,14 @@ async function init() {
   } catch (err) {
     console.error("초기화 오류:", err);
     pageLoader.hideNow();
+  } finally {
+    if (!initialRendered && userNavigationSeq === initialNavSeq) {
+      try {
+        renderGrid();
+      } catch {
+        pageLoader.hideNow();
+      }
+    }
   }
 }
 

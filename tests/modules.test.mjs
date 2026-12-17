@@ -2733,4 +2733,32 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       globalThis.cancelAnimationFrame = origCancelRaf;
     }
   });
+
+  it("does not leave .page-loading-overlay stuck when directly opening or refreshing SNS detail slug URLs", async () => {
+    const fs = await import("node:fs");
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+
+    assert.match(appJs, /let userNavigationSeq = 0;/);
+    assert.match(appJs, /const initialNavSeq = userNavigationSeq;/);
+    assert.match(appJs, /if \(userNavigationSeq === initialNavSeq\)/);
+    assert.doesNotMatch(appJs, /if \(getCurrentViewKey\(\) === initialViewKey\)/);
+
+    assert.match(
+      appJs,
+      /try\s*\{\s*renderActiveViewContent\(\{ append \}\);\s*\}\s*finally\s*\{\s*if \(!append\)\s*\{[\s\S]*?pageLoader\.waitAndReveal\(getCurrentViewLoaderOptions\(\)\);/
+    );
+    assert.match(
+      appJs,
+      /finally\s*\{\s*if \(!initialRendered && userNavigationSeq === initialNavSeq\)\s*\{\s*try\s*\{\s*renderGrid\(\);\s*\}\s*catch\s*\{\s*pageLoader\.hideNow\(\);/
+    );
+    assert.match(
+      appJs,
+      /window\.addEventListener\("popstate",[\s\S]*?try\s*\{\s*await ensureCurrentRouteDataLoaded\(\);\s*\}\s*finally\s*\{\s*renderGrid\(\);\s*\}/
+    );
+
+    assert.match(
+      appJs,
+      /const cachedDoc = state\.itemsById\.get\(targetDocId\);[\s\S]*?state\.naru\.collection\(COLLECTION_NAME\)\.get\(targetDocId\)/
+    );
+  });
 });
