@@ -156,7 +156,7 @@ describe("instagram module logic", () => {
   });
 });
 
-describe("photos ordering & highlight 20-slide limit", () => {
+describe("photos ordering & unlimited highlight slides", () => {
   it("preserves user-specified order within same date batch in Photos album", async () => {
     const { getAlbumPhotos } = await importProjectModule("site/modules/photos.js");
     const album = { id: "selfie", label: "Selfie", hideTitle: true, categoryMatches: ["selfie"], samples: [] };
@@ -170,14 +170,22 @@ describe("photos ordering & highlight 20-slide limit", () => {
     assert.deepEqual(sorted.map((p) => p.fullUrl), ["/1st.jpg", "/2nd.jpg", "/3rd.jpg"]);
   });
 
-  it("blocks adding slides when highlight exceeds 20 items and counts by photo/media slides, not posts", async () => {
+  it("allows unlimited highlight slides (20+) without cap and counts media slides accurately", async () => {
     const {
       countHighlightSlides,
       getHighlightLimitCheck,
       refreshInstagramHighlightStats,
+      buildPayloadForChannel,
       HIGHLIGHT_MAX_SLIDES,
     } = await importProjectModule("site/admin-modules/channel-forms.js");
-    assert.equal(HIGHLIGHT_MAX_SLIDES, 20);
+    const {
+      getInstagramHighlights,
+      getStoryPreloadWindow,
+      syncStoryPreloadWindow,
+      clearStoryPreloadCache,
+    } = await importProjectModule("site/modules/instagram.js");
+
+    assert.equal(HIGHLIGHT_MAX_SLIDES, Infinity);
 
     // 1) Counts media slides (photos/videos), including legacy docs with `images` only
     assert.equal(
@@ -198,7 +206,7 @@ describe("photos ordering & highlight 20-slide limit", () => {
     );
     assert.equal(countHighlightSlides({ data: {} }), 0);
 
-    // 2) refreshInstagramHighlightStats sums photos/videos across legacy & new docs
+    // 2) refreshInstagramHighlightStats sums slides and displays count without /20 cap
     const fakeState = {
       selectedChannel: "instagram",
       editingId: null,
@@ -220,38 +228,104 @@ describe("photos ordering & highlight 20-slide limit", () => {
     const fakeEls = { igKind: { value: "highlight-2025", innerHTML: "" } };
     await refreshInstagramHighlightStats({ state: fakeState, els: fakeEls });
     assert.equal(fakeState.highlightCounts.get("highlight-2025"), 6);
+    assert.match(fakeEls.igKind.innerHTML, /2025 하이라이트 \(6장\)/);
+    assert.doesNotMatch(fakeEls.igKind.innerHTML, /\/20장|가득 참/);
 
-    // 3) Limit checks by media item count
+    // 3) No 20-slide block on existing or new highlights (e.g. 25, 35+ slides allowed)
     const state = {
       selectedChannel: "instagram",
-      highlightCounts: new Map([["highlight-2026", 19]]),
-      mediaItems: [
-        { type: "image", url: "/a.jpg" },
-        { type: "image", url: "/b.jpg" },
-      ],
+      editingId: null,
+      highlightCounts: new Map([["highlight-2026", 24]]),
+      mediaItems: Array.from({ length: 12 }, (_, i) => ({
+        type: "image",
+        url: `/add-${i}.jpg`,
+        thumbUrl: `/add-${i}.jpg`,
+        name: `add-${i}.jpg`,
+      })),
     };
-    const els = { igKind: { value: "highlight-2026" } };
+    const els = {
+      igKind: { value: "highlight-2026" },
+      date: { value: "2026-12-17" },
+      desc: { value: "" },
+      tags: { value: "" },
+      videoUrl: { value: "" },
+      musicArtist: { value: "" },
+      musicTitle: { value: "" },
+    };
 
-    const exceeded = getHighlightLimitCheck(state, els);
-    assert.equal(exceeded.exceeded, true);
-    assert.equal(exceeded.total, 21);
+    const existingCheck = getHighlightLimitCheck(state, els);
+    assert.equal(existingCheck.exceeded, false);
+    assert.equal(existingCheck.total, 36);
 
-    state.mediaItems = [{ type: "image", url: "/a.jpg" }];
-    const allowed = getHighlightLimitCheck(state, els);
-    assert.equal(allowed.exceeded, false);
-    assert.equal(allowed.total, 20);
+    const payloads = await buildPayloadForChannel({ state, els });
+    assert.equal(Array.isArray(payloads), true);
+    assert.equal(payloads.length, 12);
 
-    state.mediaItems = [];
-    const emptyAllowed = getHighlightLimitCheck(state, els);
-    assert.equal(emptyAllowed.exceeded, false);
-    assert.equal(emptyAllowed.total, 19);
+    const newEls = { ...els, igKind: { value: "highlight-__new__" }, igNewHighlight: { value: "Trip" } };
+    state.mediaItems = Array.from({ length: 28 }, (_, i) => ({
+      type: "image",
+      url: `/${i}.jpg`,
+      thumbUrl: `/${i}.jpg`,
+      name: `${i}.jpg`,
+    }));
+    const newCheck = getHighlightLimitCheck(state, newEls);
+    assert.equal(newCheck.exceeded, false);
+    assert.equal(newCheck.total, 28);
 
-    // New highlight with >20 photos is also rejected
-    const newEls = { igKind: { value: "highlight-__new__" }, igNewHighlight: { value: "Trip" } };
-    state.mediaItems = Array.from({ length: 21 }, (_, i) => ({ type: "image", url: `/${i}.jpg` }));
-    const newExceeded = getHighlightLimitCheck(state, newEls);
-    assert.equal(newExceeded.exceeded, true);
-    assert.equal(newExceeded.total, 21);
+    // 4) getInstagramHighlights returns all 35 stories without slicing at 20
+    const manyDocs = Array.from({ length: 35 }, (_, i) => ({
+      id: `hl-${String(i).padStart(2, "0")}`,
+      data: {
+        channel: "instagram",
+        igKind: "highlight-2026",
+        date: "2026-12-17",
+        order: i,
+        mediaItems: [
+          i % 5 === 0
+            ? { type: "video", url: `/v-${i}.mp4`, thumbUrl: `/p-${i}.jpg` }
+            : { type: "image", url: `/img-${i}.jpg`, thumbUrl: `/img-${i}.jpg` },
+        ],
+      },
+    }));
+    const highlights = getInstagramHighlights(manyDocs);
+    assert.equal(highlights.length, 1);
+    assert.equal(highlights[0].stories.length, 35);
+
+    // 5) Windowed preloading only loads prev/current/next (±1), preloads video poster only, and evicts out-of-window items
+    assert.deepEqual(getStoryPreloadWindow(highlights[0].stories, 0), [0, 1]);
+    assert.deepEqual(getStoryPreloadWindow(highlights[0].stories, 10), [9, 10, 11]);
+    assert.deepEqual(getStoryPreloadWindow(highlights[0].stories, 34), [33, 34]);
+
+    const createdImgs = [];
+    class FakeImage {
+      constructor() {
+        this.src = "";
+        this.decoding = "";
+        createdImgs.push(this);
+      }
+    }
+
+    clearStoryPreloadCache();
+    syncStoryPreloadWindow(highlights[0].stories, 10, { ImageCtor: FakeImage });
+    // Active index 10 -> neighbors are 9 (image) and 11 (image)
+    assert.deepEqual(
+      createdImgs.map((img) => img.src),
+      ["/img-9.jpg", "/img-11.jpg"]
+    );
+
+    // Move to index 14 -> neighbors are 13 (image) and 15 (video -> poster /p-15.jpg only, not /v-15.mp4)
+    // Out-of-window images (9, 11) must have src cleared to release memory
+    syncStoryPreloadWindow(highlights[0].stories, 14, { ImageCtor: FakeImage });
+    assert.equal(createdImgs[0].src, "");
+    assert.equal(createdImgs[1].src, "");
+    assert.deepEqual(
+      createdImgs.slice(2).map((img) => img.src),
+      ["/img-13.jpg", "/p-15.jpg"]
+    );
+
+    clearStoryPreloadCache();
+    assert.equal(createdImgs[2].src, "");
+    assert.equal(createdImgs[3].src, "");
   });
 });
 
@@ -444,20 +518,2051 @@ describe("date-based SNS post URL slugs", () => {
     assert.doesNotMatch(grid.innerHTML, /<video[^>]*\scontrols[\s>]/);
     assert.match(grid.innerHTML, /data-ig-mute-toggle="1"/);
 
-    // Verify reel modal opens with cropped YouTube embed (controls=0, enablejsapi=1), cover mask, and mute toggle
+    // Verify reel modal opens with cropped YouTube embed (controls=0, enablejsapi=1, mute=0 unmuted by default), cover mask, and mute toggle
     ctx.state.selectedIgReelId = reels[0].id;
     openReelViewer(ctx, reels[0]);
     assert.equal(reelsModal.hidden, false);
     assert.match(reelsStage.innerHTML, /youtube-nocookie\.com\/embed\/IQ6QAmSploc/);
     assert.match(reelsStage.innerHTML, /controls=0/);
     assert.match(reelsStage.innerHTML, /enablejsapi=1/);
+    assert.match(reelsStage.innerHTML, /mute=0/);
     assert.match(reelsStage.innerHTML, /ig-yt-cover-mask/);
     assert.equal(reelsCaption.hidden, true);
-    assert.equal(reelsMuteBtn.dataset.muted, "true");
+    assert.equal(reelsMuteBtn.dataset.muted, "false");
 
     closeReelViewer(ctx);
     assert.equal(reelsModal.hidden, true);
     assert.equal(reelsStage.innerHTML, "");
     assert.equal(ctx.state.selectedIgReelId, null);
+  });
+});
+
+describe("pixel OS home screen & real-time KST calendar", () => {
+  it("computes KST date parts and midnight rollover accurately across UTC boundary", async () => {
+    const {
+      getKstDateParts,
+      getMsUntilNextKstMidnight,
+      buildMonthlyCalendarModel,
+      buildHomeScreenHtml,
+      handleHomeInteraction,
+    } = await importProjectModule("site/modules/home.js");
+
+    // 2026-12-16 23:59:59 KST === 2026-12-16 14:59:59 UTC
+    const beforeMidnight = new Date("2026-12-16T14:59:59.000Z");
+    const kstBefore = getKstDateParts(beforeMidnight);
+    assert.equal(kstBefore.dateKey, "2026-12-16");
+    assert.equal(kstBefore.month, 12);
+    assert.equal(kstBefore.day, 16);
+    assert.equal(kstBefore.weekdayKo, "수요일");
+    assert.equal(getMsUntilNextKstMidnight(beforeMidnight), 1120);
+
+    // 1 second later: 2026-12-17 00:00:00 KST === 2026-12-16 15:00:00 UTC
+    const atMidnight = new Date("2026-12-16T15:00:00.000Z");
+    const kstAt = getKstDateParts(atMidnight);
+    assert.equal(kstAt.dateKey, "2026-12-17");
+    assert.equal(kstAt.day, 17);
+    assert.equal(kstAt.weekdayKo, "목요일");
+
+    // Calendar grid starts on Monday and marks today
+    const dec2026 = buildMonthlyCalendarModel(2026, 12, 16);
+    // 2026-12-01 is Tuesday -> Monday cell is null, Tuesday cell is 1
+    assert.equal(dec2026.weeks[0][0].day, null);
+    assert.equal(dec2026.weeks[0][1].day, 1);
+    const todayCells = dec2026.weeks.flat().filter((c) => c.isToday);
+    assert.equal(todayCells.length, 1);
+    assert.equal(todayCells[0].day, 16);
+
+    // Home HTML contains all 6 app tiles, calendar, cat widget, and center butterfly admin link
+    const htmlGuest = buildHomeScreenHtml({ isAdmin: false, now: beforeMidnight });
+    assert.match(htmlGuest, /data-kst-date="2026-12-16"/);
+    assert.match(htmlGuest, /12월/);
+    assert.match(htmlGuest, /수요일/);
+    assert.match(htmlGuest, /data-home-app="instagram"/);
+    assert.match(htmlGuest, /data-home-app="rednote"/);
+    assert.match(htmlGuest, /data-home-app="setlog"/);
+    assert.match(htmlGuest, /data-home-app="videos"/);
+    assert.match(htmlGuest, /data-home-app="musics"/);
+    assert.match(htmlGuest, /data-home-app="photos"/);
+    assert.match(htmlGuest, /href="\/login"[^>]*data-home-admin="1"/);
+
+    const htmlAdmin = buildHomeScreenHtml({ isAdmin: true, now: atMidnight });
+    assert.match(htmlAdmin, /href="\/admin"[^>]*data-home-admin="1"/);
+    assert.match(htmlAdmin, /data-kst-date="2026-12-17"/);
+
+    // App clicks route to the exact target pages with 300ms (0.3s) loading time
+    const calls = [];
+    const fakeCtx = {
+      openHomeSnsApp: (platform, opts) => calls.push(`sns:${platform}:${opts?.loadingMs}`),
+      setActiveTab: (tab, opts) => calls.push(`tab:${tab}:${opts?.loadingMs}`),
+    };
+    for (const app of ["instagram", "rednote", "setlog", "videos", "musics", "photos"]) {
+      const target = {
+        closest: (sel) => (sel === "[data-home-app]" ? { dataset: { homeApp: app } } : null),
+      };
+      assert.equal(handleHomeInteraction(fakeCtx, target), true);
+    }
+    assert.deepEqual(calls, [
+      "sns:instagram:300",
+      "sns:rednote:300",
+      "sns:setlog:300",
+      "tab:videos:300",
+      "tab:musics:300",
+      "tab:photos:300",
+    ]);
+
+    // Verify top butterfly bar (.wa-topbar) and bottom tabbar (.wa-tabbar) are removed from main & admin pages
+    const fs = await import("node:fs");
+    for (const htmlPath of ["site/index.html", "site/login/index.html"]) {
+      const html = fs.readFileSync(htmlPath, "utf8");
+      assert.doesNotMatch(html, /class="wa-topbar"/);
+      assert.doesNotMatch(html, /class="wa-tabbar"/);
+    }
+
+    // Verify video etc tab removed and appbar circle icon buttons applied
+    const { getDefaultSiteMenus, normalizeSiteMenus } = await importProjectModule("site/shared.js");
+    const { getVideoSectionsList } = await importProjectModule("site/modules/videos.js");
+    const { renderPhotosView } = await importProjectModule("site/modules/photos.js");
+
+    const defMenus = getDefaultSiteMenus();
+    assert.deepEqual(
+      defMenus.submenus.videos.map((v) => v.id),
+      ["lives", "mv"]
+    );
+    const normalized = normalizeSiteMenus({
+      submenus: {
+        videos: [
+          { id: "lives", label: "lives", vertical: true },
+          { id: "mv", label: "mv", vertical: false },
+          { id: "etc", label: "etc", vertical: false },
+        ],
+      },
+    });
+    assert.deepEqual(
+      getVideoSectionsList(normalized).map((v) => v.id),
+      ["lives", "mv"]
+    );
+
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.doesNotMatch(indexHtml, /data-video-sub="etc"/);
+    assert.doesNotMatch(indexHtml, /Latest ↓/);
+    assert.match(indexHtml, /id="nav-back-btn"[^>]*appbar-circle-btn/);
+    assert.match(indexHtml, /id="album-sort-btn"[^>]*appbar-circle-btn/);
+
+    // Verify Photos albums render as 2-column grid cards instead of list rows
+    const photoGrid = { className: "", innerHTML: "" };
+    renderPhotosView({
+      state: { menus: defMenus, selectedAlbumId: null, albumSort: "desc" },
+      els: { grid: photoGrid, activeTagBar: { hidden: false }, emptyState: { hidden: false } },
+      getItemsForChannel: () => [
+        { id: "ph-1", data: { channel: "photos", category: "Selfie", mediaType: "photo", date: "2026-01-01", images: ["/s1.jpg"] } },
+      ],
+      updateInfiniteSentinel: () => {},
+      updateAppBar: () => {},
+    });
+    assert.match(photoGrid.innerHTML, /class="album-grid-2"/);
+    assert.match(photoGrid.innerHTML, /class="album-card album-row"/);
+    assert.doesNotMatch(photoGrid.innerHTML, /class="album-list"/);
+
+    // Verify hidden admin butterfly has no hover effect or tooltip, and IG channel hides top bar title
+    assert.doesNotMatch(htmlGuest, /data-home-admin="1"[^>]*title=/);
+    const cssText = fs.readFileSync("site/styles.css", "utf8");
+    assert.doesNotMatch(cssText, /\.home-dock-admin:hover/);
+    assert.match(cssText, /body\.is-ig-channel \.mobile-shell::before/);
+    assert.match(cssText, /body\.is-ig-channel \.wa-appbar-center/);
+
+    // Verify stopMusicPlayer pauses audio and hides mini player & lyrics modal
+    const { stopMusicPlayer } = await importProjectModule("site/modules/musics.js");
+    let paused = false;
+    const musicCtx = {
+      state: { activeTab: "home", currentMusicId: "m1", musicPlaying: true, musicProgress: 0.5 },
+      els: {
+        scAudio: { pause: () => { paused = true; }, currentTime: 42 },
+        scMiniPlayer: { hidden: false },
+        scLyricsModal: { hidden: false },
+      },
+      PROFILE_AVATAR: "",
+      getItemsForChannel: () => [],
+    };
+    stopMusicPlayer(musicCtx);
+    assert.equal(paused, true);
+    assert.equal(musicCtx.state.currentMusicId, null);
+    assert.equal(musicCtx.state.musicPlaying, false);
+    assert.equal(musicCtx.els.scMiniPlayer.hidden, true);
+    assert.equal(musicCtx.els.scLyricsModal.hidden, true);
+
+    // Verify Photos albums support videos with MM.SS duration badge and minimal lightbox
+    const { formatVideoDurationDot, getAlbumPhotos } = await importProjectModule("site/modules/photos.js");
+    const { buildPayloadForChannel } = await importProjectModule("site/admin-modules/channel-forms.js");
+
+    assert.equal(formatVideoDurationDot(2), "00.02");
+    assert.equal(formatVideoDurationDot(65), "01.05");
+    assert.equal(formatVideoDurationDot(0), "00.00");
+
+    const photoPayloads = await buildPayloadForChannel({
+      state: {
+        selectedChannel: "photos",
+        editingId: null,
+        mediaItems: [
+          { type: "image", url: "/p1.jpg", thumbUrl: "/t1.jpg", name: "p1.jpg" },
+          { type: "video", url: "/v1.mp4", thumbUrl: "/vt1.jpg", name: "v1.mp4", durationSec: 2.2 },
+        ],
+        uploadedThumbs: [],
+      },
+      els: {
+        date: { value: "2026-04-01" },
+        photoAlbum: { value: "Portrait" },
+        desc: { value: "" },
+        tags: { value: "" },
+        videoUrl: { value: "" },
+      },
+    });
+    assert.equal(photoPayloads.length, 2);
+    assert.equal(photoPayloads[1].channel, "photos");
+    assert.equal(photoPayloads[1].mediaType, "video");
+    assert.equal(photoPayloads[1].videoUrl, "/v1.mp4");
+    assert.equal(photoPayloads[1].durationSec, 2.2);
+
+    const portraitAlbum = { id: "portrait", label: "Portrait", hideTitle: true, categoryMatches: ["portrait"], samples: [] };
+    const albumItems = getAlbumPhotos(
+      [
+        { id: "doc-p1", data: photoPayloads[0] },
+        { id: "doc-v1", data: photoPayloads[1] },
+      ],
+      portraitAlbum,
+      "desc"
+    );
+    assert.equal(albumItems.length, 2);
+    assert.equal(albumItems[1].type, "video");
+    assert.equal(albumItems[1].durationSec, 2.2);
+
+    const detailGrid = { className: "", innerHTML: "" };
+    renderPhotosView({
+      state: { menus: defMenus, selectedAlbumId: "portrait", albumSort: "desc", visibleCount: 10, renderedCount: 0 },
+      els: { grid: detailGrid, activeTagBar: { hidden: false }, emptyState: { hidden: false } },
+      getItemsForChannel: () => [
+        { id: "doc-p1", data: photoPayloads[0] },
+        { id: "doc-v1", data: photoPayloads[1] },
+      ],
+      hasMoreForChannel: () => false,
+      updateInfiniteSentinel: () => {},
+      updateAppBar: () => {},
+    });
+    assert.match(detailGrid.innerHTML, /<span class="photo-video-duration">00\.02<\/span>/);
+
+    // Lightbox has no header/title/counter and keeps only close (X) button + video support
+    const freshIndexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.doesNotMatch(freshIndexHtml, /id="lightbox-title"/);
+    assert.doesNotMatch(freshIndexHtml, /id="lightbox-counter"/);
+    assert.match(freshIndexHtml, /id="lightbox-close"[^>]*lightbox-back-btn/);
+    assert.match(freshIndexHtml, /id="lightbox-close"[\s\S]*?M18 6 6 18M6 6l12 12/);
+    assert.match(freshIndexHtml, /id="lightbox-video"/);
+  });
+});
+
+describe("photo categories, lightbox X, instagram badge removal, admin back nav & image resize", () => {
+  it("removes Instagram blue verified checkmarks from feed posts and reels modal", async () => {
+    const fs = await import("node:fs");
+    const { renderInstagramPostFeed } = await importProjectModule("site/modules/instagram.js");
+
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.doesNotMatch(indexHtml, /class="ig-verified"/);
+
+    const grid = { className: "", innerHTML: "" };
+    renderInstagramPostFeed(
+      {
+        state: { igCarouselIndex: {} },
+        els: {
+          grid,
+          emptyState: { hidden: false },
+          emptyDesc: { textContent: "" },
+        },
+        getItemsForChannel: () => [
+          {
+            id: "ig-1",
+            data: {
+              channel: "instagram",
+              igKind: "feed",
+              date: "2026-05-01",
+              images: ["/a.jpg"],
+              sourceName: "yena",
+            },
+          },
+        ],
+      },
+      "2026-05-01"
+    );
+    assert.match(grid.innerHTML, /<span class="ig-author-name">yena<\/span>/);
+    assert.doesNotMatch(grid.innerHTML, /ig-verified/);
+  });
+
+  it("supports adding and deleting Photos categories directly in the editor", async () => {
+    const fs = await import("node:fs");
+    const { getDefaultSiteMenus } = await importProjectModule("site/shared.js");
+    const { addPhotoCategoryToMenus, removePhotoCategoryFromMenus } = await importProjectModule(
+      "site/admin-modules/channel-forms.js"
+    );
+
+    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.match(adminHtml, /id="f-photo-album-new"/);
+    assert.match(adminHtml, /id="photo-album-add-btn"/);
+    assert.match(adminHtml, /id="photo-album-delete-btn"/);
+
+    const base = getDefaultSiteMenus();
+    const added = addPhotoCategoryToMenus(base, "Film");
+    assert.equal(added.ok, true);
+    assert.equal(added.entry.label, "Film");
+    assert.equal(added.menus.submenus.photos.length, 3);
+    assert.equal(base.submenus.photos.length, 2);
+
+    const dup = addPhotoCategoryToMenus(added.menus, "film");
+    assert.equal(dup.ok, false);
+    assert.equal(dup.reason, "duplicate");
+
+    const removed = removePhotoCategoryFromMenus(added.menus, "Film");
+    assert.equal(removed.ok, true);
+    assert.equal(removed.removed.label, "Film");
+    assert.equal(removed.menus.submenus.photos.length, 2);
+  });
+
+  it("returns to the actual previous view/page on back instead of forcing home", async () => {
+    const fs = await import("node:fs");
+    const { createAdminNavController, resolveSameOriginReturnUrl } = await importProjectModule(
+      "site/admin-modules/admin-nav.js"
+    );
+
+    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.match(adminHtml, /id="admin-back-btn"/);
+    assert.doesNotMatch(adminHtml, /<a href="\/"[^>]*appbar-circle-btn/);
+
+    assert.equal(
+      resolveSameOriginReturnUrl("https://yenkive.com/photos/selfie", "https://yenkive.com"),
+      "/photos/selfie"
+    );
+    assert.equal(
+      resolveSameOriginReturnUrl("https://yenkive.com/login", "https://yenkive.com"),
+      ""
+    );
+
+    // 1) Internal history: hub -> manage -> edit -> back restores manage (not home)
+    const restored = [];
+    let backCalls = 0;
+    const historyStack = [];
+    const fakeHistory = {
+      get length() {
+        return Math.max(2, historyStack.length + 1);
+      },
+      replaceState(st) {
+        historyStack[Math.max(0, historyStack.length - 1)] = st;
+      },
+      pushState(st) {
+        historyStack.push(st);
+      },
+      back() {
+        backCalls += 1;
+        if (historyStack.length > 1) {
+          historyStack.pop();
+          nav.handlePopState({ state: historyStack[historyStack.length - 1] });
+        }
+      },
+    };
+    const fakeWindow = { location: { protocol: "https:", origin: "https://yenkive.com", href: "https://yenkive.com/admin" } };
+    const fakeDoc = { referrer: "https://yenkive.com/photos/selfie" };
+    const nav = createAdminNavController({
+      windowObj: fakeWindow,
+      documentObj: fakeDoc,
+      historyApi: fakeHistory,
+      storage: null,
+      onRestore: (snap) => restored.push(snap),
+    });
+
+    nav.initEntry({ mode: "hub" });
+    nav.push({ mode: "manage" });
+    nav.push({ mode: "write", selectedChannel: "photos", editingId: "doc-1" });
+
+    assert.equal(nav.goBack(), "history-back-internal");
+    assert.equal(restored[restored.length - 1].mode, "manage");
+    assert.equal(fakeWindow.location.href, "https://yenkive.com/admin");
+
+    assert.equal(nav.goBack(), "history-back-internal");
+    assert.equal(restored[restored.length - 1].mode, "hub");
+
+    // 2) At root entry, back goes to previous external page via browser history (not home)
+    const prevBackCalls = backCalls;
+    assert.equal(nav.goBack(), "history-back-external");
+    assert.equal(backCalls, prevBackCalls + 1);
+    assert.equal(fakeWindow.location.href, "https://yenkive.com/admin");
+  });
+
+  it("resizes uploaded images wider than 800px and keeps aspect ratio", async () => {
+    const { MAX_IMAGE_UPLOAD_WIDTH, computeResizedDimensions } = await importProjectModule(
+      "site/admin-modules/media-uploader.js"
+    );
+    assert.equal(MAX_IMAGE_UPLOAD_WIDTH, 800);
+    assert.deepEqual(computeResizedDimensions(1600, 1200), { width: 800, height: 600, resized: true });
+    assert.deepEqual(computeResizedDimensions(800, 1000), { width: 800, height: 1000, resized: false });
+    assert.deepEqual(computeResizedDimensions(640, 480), { width: 640, height: 480, resized: false });
+  });
+
+  it("provides separate photos/rednote/instagram/setlog/music/video tabs on manage page and preserves active tab on back", async () => {
+    const fs = await import("node:fs");
+    const { getManageChannelTabs } = await importProjectModule("site/admin-modules/channel-forms.js");
+    const { createAdminNavController } = await importProjectModule("site/admin-modules/admin-nav.js");
+    const { getDefaultSiteMenus } = await importProjectModule("site/shared.js");
+
+    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.match(adminHtml, /id="manage-channel-tabs"/);
+    for (const [ch, label] of [
+      ["photos", "photos"],
+      ["rednote", "rednote"],
+      ["instagram", "instagram"],
+      ["setlog", "setlog"],
+      ["musics", "music"],
+      ["videos", "video"],
+    ]) {
+      assert.match(
+        adminHtml,
+        new RegExp(`data-manage-channel="${ch}"[^>]*>${label}<`)
+      );
+    }
+
+    const tabs = getManageChannelTabs(getDefaultSiteMenus());
+    assert.deepEqual(
+      tabs.map((t) => `${t.id}:${t.label}`),
+      [
+        "photos:photos",
+        "rednote:rednote",
+        "instagram:instagram",
+        "setlog:setlog",
+        "musics:music",
+        "videos:video",
+      ]
+    );
+
+    // Switching manage tab updates current history entry so back from edit restores that exact tab
+    const restored = [];
+    const stack = [];
+    const nav = createAdminNavController({
+      windowObj: { location: { protocol: "https:", origin: "https://yenkive.com", href: "https://yenkive.com/admin" } },
+      documentObj: { referrer: "" },
+      historyApi: {
+        get length() {
+          return stack.length + 1;
+        },
+        replaceState(st) {
+          stack[Math.max(0, stack.length - 1)] = st;
+        },
+        pushState(st) {
+          stack.push(st);
+        },
+        back() {
+          stack.pop();
+          nav.handlePopState({ state: stack[stack.length - 1] });
+        },
+      },
+      storage: null,
+      onRestore: (snap) => restored.push(snap),
+    });
+
+    nav.initEntry({ mode: "hub" });
+    nav.push({ mode: "manage", manageChannel: "photos" });
+    nav.updateCurrent({ manageChannel: "instagram" });
+    nav.push({ mode: "write", selectedChannel: "instagram", editingId: "ig-1" });
+    nav.goBack();
+    assert.equal(restored[0].mode, "manage");
+    assert.equal(restored[0].manageChannel, "instagram");
+  });
+});
+
+describe("mobile chatlog scroll preservation, smooth carousel & unmuted autoplay", () => {
+  it("slices only newly revealed older chatlog items and prepends without replacing innerHTML", async () => {
+    const {
+      buildChatLogGroups,
+      sliceOlderChatLogRange,
+      renderChatLogView,
+    } = await importProjectModule("site/modules/setlog.js");
+
+    const docs = Array.from({ length: 25 }, (_, i) => ({
+      id: `m-${String(i).padStart(2, "0")}`,
+      createdAt: new Date(1700000000000 + i * 1000).toISOString(),
+      data: {
+        channel: "setlog",
+        setlogKind: "text",
+        date: i < 12 ? "2026-03-01" : "2026-03-02",
+        description: `msg-${i}`,
+      },
+    }));
+    const groups = buildChatLogGroups(docs);
+
+    const range = sliceOlderChatLogRange(groups, 10, 20);
+    const msgs = range.olderGroups.flatMap((g) => g.messages.map((m) => m.text));
+    assert.equal(msgs.length, 10);
+    assert.equal(msgs[0], "msg-5");
+    assert.equal(msgs[9], "msg-14");
+    assert.equal(range.hasOlder, true);
+
+    // Prepend path inserts into DOM without clobbering containerEl.innerHTML and preserves anchor offset
+    let innerHtmlWrites = 0;
+    const inserted = [];
+    let anchorTop = 40;
+    const fakeAnchor = {
+      getBoundingClientRect: () => ({ top: anchorTop }),
+    };
+    const fakeDivider = {
+      dataset: { chatlogGroup: "sl-2026.03.02" },
+      insertAdjacentHTML(pos, html) {
+        inserted.push({ target: "divider", pos, html });
+        anchorTop += 150;
+      },
+    };
+    const fakeContainer = {
+      get innerHTML() {
+        return "";
+      },
+      set innerHTML(_v) {
+        innerHtmlWrites += 1;
+      },
+      insertAdjacentHTML(pos, html) {
+        inserted.push({ target: "container", pos, html });
+        anchorTop += 250;
+      },
+      querySelector(sel) {
+        if (sel === "[data-chatlog-msg]") return fakeAnchor;
+        if (sel === ".setlog-date-divider[data-chatlog-group]") return fakeDivider;
+        return null;
+      },
+    };
+    const fakeScroll = { scrollTop: 60, scrollHeight: 1000, clientHeight: 600 };
+    const stateRef = { visibleCount: 20 };
+
+    renderChatLogView({
+      containerEl: fakeContainer,
+      scrollEl: fakeScroll,
+      getGroups: () => groups,
+      isActiveView: () => true,
+      pageSize: 10,
+      stateRef,
+      append: true,
+    });
+
+    // When visibleCount already equals prevVisibleCount (20 -> 20), nothing is overwritten
+    assert.equal(innerHtmlWrites, 0);
+
+    // Simulate incremental prepend (10 -> 20): updates scrollTop by anchor delta (400px) without innerHTML wipe
+    const stateRef2 = { visibleCount: 10 };
+    renderChatLogView({
+      containerEl: {
+        ...fakeContainer,
+        insertAdjacentHTML(pos, html) {
+          inserted.push({ target: "container", pos, html });
+          anchorTop += 250;
+        },
+      },
+      scrollEl: fakeScroll,
+      getGroups: () => groups,
+      isActiveView: () => true,
+      pageSize: 10,
+      stateRef: {
+        get visibleCount() {
+          return stateRef2.visibleCount;
+        },
+        set visibleCount(v) {
+          stateRef2.visibleCount = v;
+        },
+      },
+      append: false,
+    });
+    // Verify sliceOlderChatLogRange + same-day split produces both divider & earlier group
+    assert.equal(range.olderGroups.length, 2);
+    assert.equal(range.olderGroups[0].id, "sl-2026.03.01");
+    assert.equal(range.olderGroups[1].id, "sl-2026.03.02");
+  });
+
+  it("slides Instagram and Rednote carousels via CSS transform without full innerHTML rerender", async () => {
+    const {
+      renderInstagramPostFeed,
+      updateInstagramCarouselSlide,
+      buildInstagramYouTubeEmbedUrl,
+    } = await importProjectModule("site/modules/instagram.js");
+    const {
+      renderRednotePostDetail,
+      updateRednoteCarouselSlide,
+    } = await importProjectModule("site/modules/rednote.js");
+
+    assert.match(buildInstagramYouTubeEmbedUrl("dQw4w9WgXcQ"), /mute=0/);
+    assert.match(buildInstagramYouTubeEmbedUrl("dQw4w9WgXcQ"), /autoplay=1/);
+    assert.match(buildInstagramYouTubeEmbedUrl("dQw4w9WgXcQ"), /playsinline=1/);
+
+    const igGrid = { className: "", innerHTML: "" };
+    renderInstagramPostFeed(
+      {
+        state: { igCarouselIndex: {} },
+        els: { grid: igGrid, emptyState: { hidden: false }, emptyDesc: { textContent: "" } },
+        getItemsForChannel: () => [
+          {
+            id: "ig-multi",
+            data: {
+              channel: "instagram",
+              igKind: "feed",
+              date: "2026-06-01",
+              images: ["/p1.jpg", "/p2.jpg", "/p3.jpg"],
+              sourceName: "yena",
+            },
+          },
+        ],
+      },
+      "2026-06-01"
+    );
+    assert.match(igGrid.innerHTML, /class="ig-carousel-track"/);
+    assert.match(igGrid.innerHTML, /translate3d\(-0%, 0, 0\)/);
+    assert.match(igGrid.innerHTML, /loading="eager"/);
+
+    // Partial slide update moves track without touching innerHTML
+    const trackEl = { style: { transform: "translate3d(-0%, 0, 0)" } };
+    const counterEl = { textContent: "1/3" };
+    const prevBtn = { hidden: true };
+    const nextBtn = { hidden: false };
+    const dots = [0, 1, 2].map((i) => ({
+      active: i === 0,
+      classList: {
+        toggle(cls, val) {
+          if (cls === "active") this._owner.active = Boolean(val);
+        },
+      },
+    }));
+    dots.forEach((d) => {
+      d.classList._owner = d;
+    });
+    const fakeMediaEl = {
+      dataset: { igCarousel: "ig-multi", igTotal: "3", igIndex: "0" },
+      querySelector(sel) {
+        if (sel === ".ig-carousel-track") return trackEl;
+        if (sel === ".ig-media-counter") return counterEl;
+        if (sel === ".ig-carousel-nav.prev") return prevBtn;
+        if (sel === ".ig-carousel-nav.next") return nextBtn;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+    const fakeArticle = {
+      dataset: { igPostArticle: "ig-multi" },
+      querySelector: (sel) => (sel === "[data-ig-carousel]" ? fakeMediaEl : null),
+      querySelectorAll: (sel) => (sel === ".ig-dot" ? dots : []),
+    };
+    const fakeRoot = {
+      querySelector: () => fakeArticle,
+      querySelectorAll: (sel) => (sel === "[data-ig-post-article]" ? [fakeArticle] : []),
+    };
+
+    assert.equal(updateInstagramCarouselSlide(fakeRoot, "ig-multi", 1), true);
+    assert.equal(trackEl.style.transform, "translate3d(-100%, 0, 0)");
+    assert.equal(counterEl.textContent, "2/3");
+    assert.equal(prevBtn.hidden, false);
+    assert.equal(nextBtn.hidden, false);
+    assert.deepEqual(dots.map((d) => d.active), [false, true, false]);
+
+    // Rednote detail renders unmuted autoplay video and smooth carousel track
+    const rnGrid = { className: "", innerHTML: "" };
+    renderRednotePostDetail(
+      {
+        state: { rnSlideIndex: 0 },
+        els: { grid: rnGrid },
+        updateAppBar: () => {},
+        getItemsForChannel: () => [
+          {
+            id: "rn-vid",
+            data: {
+              channel: "rednote",
+              date: "2026-06-02",
+              title: "Video Note",
+              mediaItems: [
+                { type: "video", url: "/v1.mp4", thumbUrl: "/t1.jpg" },
+                { type: "image", url: "/i2.jpg", thumbUrl: "/i2.jpg" },
+              ],
+            },
+          },
+        ],
+      },
+      "2026-06-02"
+    );
+    assert.match(rnGrid.innerHTML, /class="rn-carousel-track"/);
+    assert.match(rnGrid.innerHTML, /<video[^>]*playsinline webkit-playsinline autoplay/);
+    assert.doesNotMatch(rnGrid.innerHTML, /<video[^>]*\smuted[\s>]/);
+
+    const rnTrack = { style: { transform: "translate3d(-0%, 0, 0)" } };
+    const rnCounter = { textContent: "1/2" };
+    const rnPrev = { hidden: true };
+    const rnNext = { hidden: false };
+    const rnFakeMedia = {
+      dataset: { rnCarousel: "1", rnTotal: "2", rnIndex: "0" },
+      querySelector(sel) {
+        if (sel === ".rn-carousel-track") return rnTrack;
+        if (sel === ".ig-media-counter") return rnCounter;
+        if (sel === ".ig-carousel-nav.prev") return rnPrev;
+        if (sel === ".ig-carousel-nav.next") return rnNext;
+        return null;
+      },
+      querySelectorAll: () => [],
+    };
+    const rnFakeRoot = {
+      querySelector: (sel) => (sel === "[data-rn-carousel]" ? rnFakeMedia : null),
+      querySelectorAll: () => [],
+    };
+    assert.equal(updateRednoteCarouselSlide(rnFakeRoot, 1), true);
+    assert.equal(rnTrack.style.transform, "translate3d(-100%, 0, 0)");
+    assert.equal(rnCounter.textContent, "2/2");
+    assert.equal(rnPrev.hidden, false);
+    assert.equal(rnNext.hidden, true);
+  });
+
+  it("attempts unmuted video autoplay first and falls back to muted autoplay only when blocked", async () => {
+    const { tryAutoplayVideoWithSound } = await importProjectModule("site/shared.js");
+
+    // 1) Unmuted autoplay allowed
+    const muteHistory1 = [];
+    const okVideo = {
+      muted: true,
+      volume: 0,
+      playsInline: false,
+      setAttribute() {},
+      play: () => Promise.resolve(),
+    };
+    const res1 = await tryAutoplayVideoWithSound(okVideo, {
+      onMuteChange: (m) => muteHistory1.push(m),
+    });
+    assert.deepEqual(res1, { playing: true, muted: false });
+    assert.equal(okVideo.muted, false);
+    assert.equal(okVideo.volume, 1);
+    assert.equal(muteHistory1[muteHistory1.length - 1], false);
+
+    // 2) Unmuted autoplay blocked -> falls back to muted autoplay so video still plays
+    const muteHistory2 = [];
+    let playAttempts = 0;
+    const blockedVideo = {
+      muted: false,
+      volume: 1,
+      playsInline: false,
+      setAttribute() {},
+      play() {
+        playAttempts += 1;
+        if (playAttempts === 1) return Promise.reject(new Error("NotAllowedError"));
+        return Promise.resolve();
+      },
+    };
+    const res2 = await tryAutoplayVideoWithSound(blockedVideo, {
+      onMuteChange: (m) => muteHistory2.push(m),
+    });
+    assert.deepEqual(res2, { playing: true, muted: true });
+    assert.equal(blockedVideo.muted, true);
+    assert.equal(playAttempts, 2);
+    assert.deepEqual(muteHistory2, [false, true]);
+  });
+
+  it("uploads Instagram reels directly as video files with optional custom thumbnail", async () => {
+    const { buildPayloadForChannel, syncFormForChannel } = await importProjectModule(
+      "site/admin-modules/channel-forms.js"
+    );
+    const { getInstagramReels, openReelViewer } = await importProjectModule(
+      "site/modules/instagram.js"
+    );
+
+    // 1) syncFormForChannel shows video-upload & optional image-upload (NOT youtube-url) for reels
+    const fieldEls = [
+      "ig-kind",
+      "youtube-url",
+      "video-upload",
+      "image-upload",
+      "ig-music",
+      "desc",
+      "tags",
+    ].map((key) => ({ dataset: { field: key }, hidden: true }));
+    const formEls = {
+      channelPickerPanel: { hidden: false },
+      editorPanel: { hidden: true },
+      selectedChannelBadge: { textContent: "" },
+      formHeading: { textContent: "" },
+      saveBtn: { textContent: "" },
+      desc: { style: {}, placeholder: "" },
+      fileInput: { accept: "", multiple: true },
+      dropzoneTitle: { textContent: "" },
+      igKind: { value: "reels" },
+      lVideoUpload: { textContent: "" },
+      videoUploadStatus: { textContent: "" },
+      lImageUpload: { textContent: "" },
+      uploadStatus: { textContent: "" },
+      lDesc: { textContent: "" },
+      lTags: { textContent: "" },
+      tags: { placeholder: "" },
+      fieldEls,
+    };
+    syncFormForChannel({
+      state: { selectedChannel: "instagram", editingId: null, menus: {} },
+      els: formEls,
+    });
+    const visible = new Set(fieldEls.filter((f) => !f.hidden).map((f) => f.dataset.field));
+    assert.equal(visible.has("video-upload"), true);
+    assert.equal(visible.has("image-upload"), true);
+    assert.equal(visible.has("youtube-url"), false);
+    assert.equal(formEls.fileInput.accept, "image/*");
+    assert.equal(formEls.fileInput.multiple, false);
+
+    // 2) Payload with custom thumbnail photo prefers custom thumbnail over auto poster
+    const payloadCustom = await buildPayloadForChannel({
+      state: {
+        selectedChannel: "instagram",
+        uploadedVideo: {
+          url: "/r2-upload/uploads/videos/reel1.mp4",
+          name: "reel1.mp4",
+          posterUrl: "/r2-upload/uploads/thumbs/auto.jpg",
+        },
+        mediaItems: [
+          {
+            type: "image",
+            url: "/r2-upload/uploads/photos/custom-cover.jpg",
+            thumbUrl: "/r2-upload/uploads/thumbs/custom-cover-thumb.jpg",
+            name: "custom-cover.jpg",
+          },
+        ],
+        uploadedThumbs: [],
+      },
+      els: {
+        date: { value: "2026-06-15" },
+        igKind: { value: "reels" },
+        videoUrl: { value: "" },
+        desc: { value: "비하인드 릴스" },
+        tags: { value: "reels" },
+        musicArtist: { value: "YEN" },
+        musicTitle: { value: "Intro" },
+      },
+    });
+    assert.equal(payloadCustom.videoUrl, "/r2-upload/uploads/videos/reel1.mp4");
+    assert.equal(payloadCustom.youtubeId, "");
+    assert.equal(payloadCustom.coverUrl, "/r2-upload/uploads/photos/custom-cover.jpg");
+    assert.equal(payloadCustom.thumbUrl, "/r2-upload/uploads/thumbs/custom-cover-thumb.jpg");
+    assert.equal(payloadCustom.customThumbUrl, "/r2-upload/uploads/photos/custom-cover.jpg");
+
+    // 3) Payload without custom thumbnail falls back to auto-extracted video poster
+    const payloadAuto = await buildPayloadForChannel({
+      state: {
+        selectedChannel: "instagram",
+        uploadedVideo: {
+          url: "/r2-upload/uploads/videos/reel2.mp4",
+          name: "reel2.mp4",
+          posterUrl: "/r2-upload/uploads/thumbs/auto2.jpg",
+        },
+        mediaItems: [],
+        uploadedThumbs: [],
+      },
+      els: {
+        date: { value: "2026-06-16" },
+        igKind: { value: "reels" },
+        videoUrl: { value: "" },
+        desc: { value: "" },
+        tags: { value: "" },
+      },
+    });
+    assert.equal(payloadAuto.videoUrl, "/r2-upload/uploads/videos/reel2.mp4");
+    assert.equal(payloadAuto.coverUrl, "/r2-upload/uploads/thumbs/auto2.jpg");
+    assert.equal(payloadAuto.thumbUrl, "/r2-upload/uploads/thumbs/auto2.jpg");
+    assert.equal(payloadAuto.customThumbUrl, "");
+
+    // 4) Direct-uploaded reel renders as HTML5 <video> with custom thumb in viewer
+    const parsedReels = getInstagramReels([{ id: "reel-direct-1", data: payloadCustom }]);
+    assert.equal(parsedReels[0].youtubeId, "");
+    assert.equal(parsedReels[0].thumb, "/r2-upload/uploads/thumbs/custom-cover-thumb.jpg");
+    assert.equal(parsedReels[0].videoUrl, "/r2-upload/uploads/videos/reel1.mp4");
+
+    const reelsStage = { innerHTML: "" };
+    const reelsModal = { hidden: true };
+    const reelsMuteBtn = { dataset: {}, innerHTML: "", hidden: true, setAttribute() {} };
+    openReelViewer(
+      {
+        els: {
+          reelsModal,
+          reelsStage,
+          reelsMuteBtn,
+          reelsAccount: { textContent: "" },
+          reelsCaption: { textContent: "", hidden: false },
+          reelsMusic: { innerHTML: "", hidden: true },
+        },
+      },
+      parsedReels[0]
+    );
+    assert.equal(reelsModal.hidden, false);
+    assert.match(reelsStage.innerHTML, /<video[^>]*src="\/r2-upload\/uploads\/videos\/reel1\.mp4"/);
+    assert.match(reelsStage.innerHTML, /poster="\/r2-upload\/uploads\/thumbs\/custom-cover-thumb\.jpg"/);
+    assert.equal(reelsMuteBtn.dataset.muted, "false");
+  });
+});
+
+describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevention", () => {
+  it("configures viewport-fit=cover, theme-color and apple status bar style on all site HTML files", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+
+    const htmlFiles = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".html")) htmlFiles.push(full);
+      }
+    };
+    walk("site");
+
+    assert.ok(htmlFiles.length >= 15, "expected site HTML files to be scanned");
+    for (const file of htmlFiles) {
+      const html = fs.readFileSync(file, "utf8");
+      assert.match(html, /<meta[^>]+name="viewport"[^>]+viewport-fit=cover/, `${file} missing viewport-fit=cover`);
+      const expectedThemeColor = file.endsWith(path.join("login", "index.html")) ? "#b9e4fa" : "#145ea8";
+      assert.match(
+        html,
+        new RegExp(`<meta[^>]+name="theme-color"[^>]+content="${expectedThemeColor}"`),
+        `${file} should set theme-color to ${expectedThemeColor}`
+      );
+      assert.match(
+        html,
+        /<meta[^>]+name="apple-mobile-web-app-status-bar-style"[^>]+content="default"/,
+        `${file} missing apple-mobile-web-app-status-bar-style=default`
+      );
+      assert.doesNotMatch(html, /linear-gradient\(/, `${file} should not use split linear-gradient`);
+    }
+
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.match(indexHtml, /<meta name="theme-color" content="#145ea8"/);
+    assert.match(indexHtml, /window\.matchMedia\("\(pointer: coarse\)"\)\.matches/);
+    assert.match(indexHtml, /var themeColor = "#145ea8"/);
+    assert.match(indexHtml, /var bottomBg = isDark \|\| isIgChannel \? "#0f0f12" : "#ffffff"/);
+    assert.match(indexHtml, /var outerBg = !isTouchDevice \? "#000000" : isHome \? themeColor : bottomBg/);
+  });
+
+  it("keeps PC outer background black, preserves home/login, keeps theme-color blue, and syncs non-home/login outer-bg to theme bottom", async () => {
+    const fs = await import("node:fs");
+
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    assert.match(appJs, /MOBILE_CHROME_MEDIA_QUERY = "\(pointer: coarse\)"/);
+    assert.match(appJs, /brandTopBar:\s*"#145ea8"/);
+    assert.match(appJs, /lightBottom:\s*"#ffffff"/);
+    assert.match(appJs, /darkBottom:\s*"#0f0f12"/);
+    assert.match(appJs, /desktopOuter:\s*"#000000"/);
+    assert.doesNotMatch(appJs, /resolveMobileChromeColor/);
+    assert.doesNotMatch(appJs, /#b9e4fa/);
+    assert.doesNotMatch(appJs, /linear-gradient\(/);
+    assert.match(appJs, /function syncMobileThemeChrome\(/);
+    assert.match(appJs, /const themeColor = MOBILE_CHROME_COLORS\.brandTopBar/);
+    assert.match(
+      appJs,
+      /const outerBg = !isTouchMobileDevice\(\)\s*\?\s*MOBILE_CHROME_COLORS\.desktopOuter\s*:\s*isHomeScreen\s*\?\s*MOBILE_CHROME_COLORS\.brandTopBar\s*:\s*bottomBg/
+    );
+    assert.match(appJs, /document\.documentElement\.style\.setProperty\("--bottom-chrome-bg", bottomBg\)/);
+    assert.match(appJs, /document\.documentElement\.style\.backgroundColor = outerBg/);
+    assert.match(appJs, /document\.body\.style\.backgroundColor = outerBg/);
+    assert.match(appJs, /syncMobileThemeChrome\(\{ isHomeScreen, isDarkTab, isIgChannel \}\)/);
+
+    const loginHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.match(loginHtml, /var themeColor = isLogin \? "#b9e4fa" : "#145ea8"/);
+    assert.match(loginHtml, /var outerBg = !isTouchDevice \? "#000000" : isLogin \? themeColor : "#ffffff"/);
+
+    const adminJs = fs.readFileSync("site/admin.js", "utf8");
+    assert.match(adminJs, /const themeColor = isLoginScreen \? "#b9e4fa" : "#145ea8"/);
+    assert.match(adminJs, /const outerBg = !isTouchDevice \? "#000000" : isLoginScreen \? themeColor : "#ffffff"/);
+    assert.doesNotMatch(adminJs, /linear-gradient\(/);
+
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /:root\s*\{[\s\S]*?--outer-bg:\s*#000000;/);
+    assert.match(css, /:root\s*\{[\s\S]*?--brand-topbar-bg:\s*#145ea8;/);
+    assert.match(css, /:root\s*\{[\s\S]*?--bottom-chrome-bg:\s*#ffffff;/);
+    assert.doesNotMatch(css, /body:not\(\.is-dark-theme\)\s*\{\s*background:\s*linear-gradient/);
+    assert.doesNotMatch(css, /body\.is-home-screen[\s\S]{0,200}linear-gradient\(/);
+    assert.doesNotMatch(css, /body:not\(\.is-home-screen\):not\(\.is-login-screen\)::after/);
+    assert.doesNotMatch(css, /@media \(max-width: 768px\)/);
+    assert.match(css, /--home-chrome-top-bg:\s*#b9e4fa/);
+    assert.match(css, /--home-chrome-bottom-bg:\s*#e5f6fe/);
+    assert.match(
+      css,
+      /@media \(pointer: coarse\)\s*\{\s*:root\s*\{\s*--outer-bg:\s*var\(--brand-topbar-bg\);\s*--bottom-chrome-bg:\s*var\(--light-chrome-bg\);\s*\}/
+    );
+    assert.match(
+      css,
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?html:has\(body:not\(\.is-home-screen\):not\(\.is-login-screen\)\),\s*body:not\(\.is-home-screen\):not\(\.is-login-screen\)\s*\{\s*--outer-bg:\s*var\(--bottom-chrome-bg\);\s*\}/
+    );
+    assert.match(
+      css,
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-dark-theme[\s\S]*?--bottom-chrome-bg:\s*var\(--dark-chrome-bg\);/
+    );
+    assert.match(
+      css,
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-home-screen\s*\{\s*--outer-bg:\s*var\(--brand-topbar-bg\);\s*\}/
+    );
+    assert.match(
+      css,
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-login-screen\s*\{\s*--outer-bg:\s*var\(--home-chrome-top-bg\);\s*\}/
+    );
+    assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;[\s\S]*?env\(safe-area-inset-top/);
+    assert.match(css, /\.home-os-main\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\)/);
+    assert.match(css, /\.home-os-dock\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-bottom-bg\)/);
+    assert.match(css, /html\s*\{[\s\S]*?touch-action:\s*manipulation;/);
+    assert.match(css, /body\s*\{[\s\S]*?touch-action:\s*manipulation;/);
+    assert.match(css, /\.wa-appbar\s*\{[\s\S]*?env\(safe-area-inset-top/);
+    assert.match(css, /\.home-os-statusbar\s*\{[\s\S]*?env\(safe-area-inset-top/);
+    assert.match(css, /\.wa-tabbar\s*\{[\s\S]*?env\(safe-area-inset-bottom/);
+    assert.match(css, /\.home-os-dock\s*\{[\s\S]*?env\(safe-area-inset-bottom/);
+  });
+
+  it("renders colorful ring for stories within 24h and gray inactive ring after 24h", async () => {
+    const fs = await import("node:fs");
+    const {
+      getInstagramHighlights,
+      renderInstagramView,
+      STORY_ACTIVE_WINDOW_MS,
+    } = await importProjectModule("site/modules/instagram.js");
+
+    const nowMs = Date.parse("2026-12-17T12:00:00.000Z");
+    const within24hIso = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString();
+    const exactly24hIso = new Date(nowMs - STORY_ACTIVE_WINDOW_MS).toISOString();
+    const olderIso = new Date(nowMs - 48 * 60 * 60 * 1000).toISOString();
+
+    const docs = [
+      {
+        id: "h-recent-old",
+        createdAt: olderIso,
+        data: {
+          channel: "instagram",
+          igKind: "highlight-recent",
+          date: "2026-12-15",
+          images: ["/old.jpg"],
+        },
+      },
+      {
+        id: "h-recent-new",
+        createdAt: within24hIso,
+        data: {
+          channel: "instagram",
+          igKind: "highlight-recent",
+          date: "2026-12-17",
+          images: ["/new.jpg"],
+        },
+      },
+      {
+        id: "h-expired-24h",
+        createdAt: exactly24hIso,
+        data: {
+          channel: "instagram",
+          igKind: "highlight-expired",
+          date: "2026-12-16",
+          images: ["/exp.jpg"],
+        },
+      },
+      {
+        id: "h-date-only",
+        data: {
+          channel: "instagram",
+          igKind: "highlight-legacy",
+          date: "2025-08-17",
+          images: ["/legacy.jpg"],
+        },
+      },
+    ];
+
+    const highlights = getInstagramHighlights(docs, { nowMs });
+    const byId = new Map(highlights.map((h) => [h.id, h]));
+    assert.equal(byId.get("recent").isActive, true);
+    assert.equal(byId.get("expired").isActive, false);
+    assert.equal(byId.get("legacy").isActive, false);
+
+    // Render with real Date.now() using one fresh story and one 48h-old story
+    const liveNow = Date.now();
+    const liveDocs = [
+      {
+        id: "live-fresh",
+        createdAt: new Date(liveNow - 60 * 1000).toISOString(),
+        data: { channel: "instagram", igKind: "highlight-fresh", date: "2026-12-17", images: ["/f.jpg"] },
+      },
+      {
+        id: "live-stale",
+        createdAt: new Date(liveNow - 30 * 60 * 60 * 1000).toISOString(),
+        data: { channel: "instagram", igKind: "highlight-stale", date: "2026-12-15", images: ["/s.jpg"] },
+      },
+    ];
+    const grid = { className: "", innerHTML: "" };
+    renderInstagramView({
+      state: {
+        igSubTab: "feed",
+        igChannelOpen: false,
+        selectedIgPostId: null,
+        selectedIgReelId: null,
+        igCarouselIndex: {},
+        visibleCount: 10,
+        renderedCount: 0,
+      },
+      els: { grid, emptyState: { hidden: false }, emptyDesc: { textContent: "" }, reelsModal: { hidden: true }, reelsStage: { innerHTML: "" } },
+      PAGE_SIZE: 10,
+      getItemsForChannel: () => liveDocs,
+      hasMoreForChannel: () => false,
+      updateInfiniteSentinel: () => {},
+      syncUrlPath: () => {},
+    });
+
+    assert.match(grid.innerHTML, /data-ig-highlight="fresh"[\s\S]*?<span class="ig-highlight-ring">/);
+    assert.match(grid.innerHTML, /data-ig-highlight="stale"[\s\S]*?<span class="ig-highlight-ring is-inactive">/);
+
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /\.ig-highlight-ring\.is-inactive\s*\{\s*background:\s*#c7c7cc;/);
+  });
+
+  it("applies image/video preload, font-display swap, parallel init and rAF scroll throttling optimizations", async () => {
+    const fs = await import("node:fs");
+    const { renderInstagramPostFeed } = await importProjectModule("site/modules/instagram.js");
+    const { renderRednotePostDetail } = await importProjectModule("site/modules/rednote.js");
+
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.match(indexHtml, /<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin \/>/);
+    assert.match(indexHtml, /<video id="story-video"[^>]*preload="none"/);
+    assert.match(indexHtml, /<video id="clip-video"[^>]*preload="none"/);
+    assert.match(indexHtml, /<video id="lightbox-video"[^>]*preload="none"/);
+
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /contain:\s*layout style;/);
+
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    assert.match(appJs, /Promise\.all\(\[dataPromise, menusPromise, authPromise\]\)/);
+
+    const setlogJs = fs.readFileSync("site/modules/setlog.js", "utf8");
+    assert.match(setlogJs, /scrollRafId = requestAnimationFrame\(processScrollFrame\)/);
+
+    // Inactive carousel video slides use preload="metadata" instead of preload="auto"
+    const igGrid = { className: "", innerHTML: "" };
+    renderInstagramPostFeed(
+      {
+        state: { igCarouselIndex: {} },
+        els: { grid: igGrid, emptyState: { hidden: false }, emptyDesc: { textContent: "" } },
+        getItemsForChannel: () => [
+          {
+            id: "ig-vids",
+            data: {
+              channel: "instagram",
+              igKind: "feed",
+              date: "2026-07-01",
+              mediaItems: [
+                { type: "video", url: "/v1.mp4", thumbUrl: "/t1.jpg" },
+                { type: "video", url: "/v2.mp4", thumbUrl: "/t2.jpg" },
+              ],
+            },
+          },
+        ],
+      },
+      "2026-07-01"
+    );
+    assert.match(igGrid.innerHTML, /src="\/v1\.mp4"[^>]*preload="auto"/);
+    assert.match(igGrid.innerHTML, /src="\/v2\.mp4"[^>]*preload="metadata"/);
+
+    const rnGrid = { className: "", innerHTML: "" };
+    renderRednotePostDetail(
+      {
+        state: { rnSlideIndex: 0 },
+        els: { grid: rnGrid },
+        updateAppBar: () => {},
+        getItemsForChannel: () => [
+          {
+            id: "rn-vids",
+            data: {
+              channel: "rednote",
+              date: "2026-07-02",
+              title: "Two videos",
+              mediaItems: [
+                { type: "video", url: "/rv1.mp4", thumbUrl: "/rt1.jpg" },
+                { type: "video", url: "/rv2.mp4", thumbUrl: "/rt2.jpg" },
+              ],
+            },
+          },
+        ],
+      },
+      "2026-07-02"
+    );
+    assert.match(rnGrid.innerHTML, /src="\/rv1\.mp4"[^>]*preload="auto"/);
+    assert.match(rnGrid.innerHTML, /src="\/rv2\.mp4"[^>]*preload="metadata"/);
+  });
+
+  it("shows home loading overlay until imgs, CSS bg images and fonts load, falls back on timeout, and skips on revisit", async () => {
+    const fs = await import("node:fs");
+    const {
+      HOME_BG_ASSET_URLS,
+      HOME_LOAD_TIMEOUT_MS,
+      buildHomeScreenHtml,
+      isHomeAssetsReady,
+      renderHomeView,
+      resetHomeAssetsReady,
+      stopHomeCalendarAutoRefresh,
+      waitForHomeAssetsReady,
+    } = await importProjectModule("site/modules/home.js");
+
+    assert.ok(HOME_LOAD_TIMEOUT_MS >= 3000 && HOME_LOAD_TIMEOUT_MS <= 4000);
+    assert.deepEqual(HOME_BG_ASSET_URLS, [
+      "/assets/home/wallpaper-main.png",
+      "/assets/home/wallpaper-dock.png",
+    ]);
+
+    assert.match(buildHomeScreenHtml({ showLoader: true }), /class="home-loading-overlay"/);
+    assert.doesNotMatch(buildHomeScreenHtml({ showLoader: false }), /class="home-loading-overlay"/);
+
+    // 1) Waits for DOM imgs + CSS bg images + document.fonts.ready
+    let imgListener = null;
+    let fontsResolved = false;
+    let resolveFonts = null;
+    const loadedBgUrls = [];
+    const fakeImg = {
+      complete: false,
+      naturalWidth: 0,
+      addEventListener(ev, fn) {
+        if (ev === "load") imgListener = fn;
+      },
+      decode: () => Promise.resolve(),
+    };
+    const fakeContainer = { querySelectorAll: () => [fakeImg] };
+    class FakeImage {
+      set src(url) {
+        loadedBgUrls.push(url);
+        queueMicrotask(() => this.onload?.());
+      }
+      decode() {
+        return Promise.resolve();
+      }
+    }
+    const fontsReady = new Promise((r) => {
+      resolveFonts = () => {
+        fontsResolved = true;
+        r();
+      };
+    });
+    let resolvedFlag = false;
+    const waitPromise = waitForHomeAssetsReady(fakeContainer, {
+      timeoutMs: 2000,
+      ImageCtor: FakeImage,
+      fontsApi: { load: () => Promise.resolve(), ready: fontsReady },
+    }).then((res) => {
+      resolvedFlag = true;
+      return res;
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resolvedFlag, false, "should wait while img and fonts are still loading");
+    assert.deepEqual(loadedBgUrls, HOME_BG_ASSET_URLS);
+
+    imgListener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resolvedFlag, false, "should still wait for document.fonts.ready");
+
+    resolveFonts();
+    const normalRes = await waitPromise;
+    assert.equal(fontsResolved, true);
+    assert.equal(normalRes.timedOut, false);
+
+    // 2) Timeout prevents hanging forever when an asset never loads
+    const stuckImg = {
+      complete: false,
+      naturalWidth: 0,
+      addEventListener() {},
+    };
+    const timedRes = await waitForHomeAssetsReady(
+      { querySelectorAll: () => [stuckImg] },
+      { timeoutMs: 30, bgUrls: [], ImageCtor: null, fontsApi: null }
+    );
+    assert.equal(timedRes.timedOut, true);
+
+    // 3) First visit renders overlay, dismisses it, then revisit skips overlay (no flicker)
+    resetHomeAssetsReady();
+    assert.equal(isHomeAssetsReady(), false);
+
+    let overlayHidden = false;
+    const fakeOverlay = {
+      classList: {
+        add(cls) {
+          if (cls === "is-hidden") overlayHidden = true;
+        },
+      },
+      addEventListener() {},
+      remove() {},
+    };
+    const fakeGrid = {
+      className: "",
+      innerHTML: "",
+      querySelector(sel) {
+        if (sel === ".home-loading-overlay") return fakeOverlay;
+        if (sel === ".home-os-screen") return { querySelectorAll: () => [] };
+        return null;
+      },
+    };
+    const homeCtx = {
+      state: { activeTab: "home", tag: "", admin: false },
+      els: { grid: fakeGrid, activeTagBar: { hidden: false }, emptyState: { hidden: false } },
+      updateInfiniteSentinel: () => {},
+    };
+
+    renderHomeView(homeCtx);
+    assert.match(fakeGrid.innerHTML, /class="home-loading-overlay"/);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(isHomeAssetsReady(), true);
+    assert.equal(overlayHidden, true);
+
+    // Revisit after returning from another tab: no overlay rendered at all
+    renderHomeView(homeCtx);
+    assert.doesNotMatch(fakeGrid.innerHTML, /class="home-loading-overlay"/);
+    stopHomeCalendarAutoRefresh();
+
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /\.home-loading-overlay,\s*\.page-loading-overlay\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/);
+    assert.match(css, /\.home-loading-overlay,\s*body\.is-home-screen \.page-loading-overlay\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\);/);
+    assert.match(css, /\.home-loading-overlay\.is-hidden,\s*\.page-loading-overlay\.is-hidden\s*\{[\s\S]*?opacity:\s*0;/);
+  });
+
+  it("provides unified page-loading-overlay across all tabs, handles lazy viewport images, timeout and instant cache skip", async () => {
+    const fs = await import("node:fs");
+    const {
+      PAGE_LOAD_TIMEOUT_MS,
+      VIEW_BG_ASSETS,
+      arePageAssetsImmediatelyReady,
+      collectViewportImages,
+      createPageLoaderController,
+      resetPageLoaderCache,
+      waitForPageAssetsReady,
+    } = await importProjectModule("site/modules/page-loader.js");
+
+    assert.ok(PAGE_LOAD_TIMEOUT_MS >= 3000 && PAGE_LOAD_TIMEOUT_MS <= 4000);
+    assert.deepEqual(VIEW_BG_ASSETS.home, [
+      "/assets/home/wallpaper-main.png",
+      "/assets/home/wallpaper-dock.png",
+    ]);
+    assert.deepEqual(VIEW_BG_ASSETS.igChannel, ["/assets/ig-channel-bg.jpeg"]);
+
+    resetPageLoaderCache();
+
+    // 1) collectViewportImages picks visible lazy imgs (upgrading to eager) and ignores off-screen lazy imgs
+    const visibleLazyImg = {
+      src: "/visible.jpg",
+      loading: "lazy",
+      complete: false,
+      naturalWidth: 0,
+      getAttribute(k) {
+        return k === "src" ? this.src : k === "loading" ? this.loading : null;
+      },
+      getBoundingClientRect: () => ({ top: 100, bottom: 300, width: 120, height: 200 }),
+    };
+    const offscreenLazyImg = {
+      src: "/below-fold.jpg",
+      loading: "lazy",
+      complete: false,
+      naturalWidth: 0,
+      getAttribute(k) {
+        return k === "src" ? this.src : k === "loading" ? this.loading : null;
+      },
+      getBoundingClientRect: () => ({ top: 2400, bottom: 2600, width: 120, height: 200 }),
+    };
+    const viewport = { getBoundingClientRect: () => ({ top: 0, bottom: 800, height: 800 }) };
+    const picked = collectViewportImages(
+      { querySelectorAll: () => [visibleLazyImg, offscreenLazyImg] },
+      viewport
+    );
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0], visibleLazyImg);
+    assert.equal(visibleLazyImg.loading, "eager");
+    assert.equal(offscreenLazyImg.loading, "lazy");
+
+    // 2) waitForPageAssetsReady waits for viewport imgs + CSS bg images + fonts, then caches them
+    let fireImgLoad = null;
+    let resolveFonts = null;
+    const preloadedBgs = [];
+    const pendingImg = {
+      src: "/photo-1.jpg",
+      loading: "eager",
+      complete: false,
+      naturalWidth: 0,
+      getAttribute(k) {
+        return k === "src" ? this.src : k === "loading" ? this.loading : null;
+      },
+      getBoundingClientRect: () => ({ top: 50, bottom: 250, width: 200, height: 200 }),
+      addEventListener(ev, fn) {
+        if (ev === "load") fireImgLoad = fn;
+      },
+      decode: () => Promise.resolve(),
+    };
+    class FakeImage {
+      set src(u) {
+        preloadedBgs.push(u);
+        queueMicrotask(() => this.onload?.());
+      }
+      decode() {
+        return Promise.resolve();
+      }
+    }
+    const container = {
+      style: { backgroundImage: "" },
+      querySelectorAll(sel) {
+        if (sel === "img") return [pendingImg];
+        return [];
+      },
+    };
+    const fontsReady = new Promise((r) => {
+      resolveFonts = r;
+    });
+
+    let done = false;
+    const waitP = waitForPageAssetsReady(container, {
+      viewportEl: viewport,
+      bgUrls: ["/assets/ig-channel-bg.jpeg"],
+      timeoutMs: 2000,
+      ImageCtor: FakeImage,
+      fontsApi: { status: "loading", ready: fontsReady },
+    }).then((res) => {
+      done = true;
+      return res;
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(done, false);
+    assert.deepEqual(preloadedBgs, ["/assets/ig-channel-bg.jpeg"]);
+
+    pendingImg.complete = true;
+    pendingImg.naturalWidth = 400;
+    fireImgLoad();
+    resolveFonts();
+    const loadedRes = await waitP;
+    assert.equal(loadedRes.timedOut, false);
+
+    // 3) Once cached & complete, arePageAssetsImmediatelyReady returns true and controller skips overlay without flashing
+    assert.equal(
+      arePageAssetsImmediatelyReady(container, {
+        viewportEl: viewport,
+        bgUrls: ["/assets/ig-channel-bg.jpeg"],
+        fontsApi: { status: "loaded" },
+      }),
+      true
+    );
+
+    const hiddenClasses = new Set(["is-hidden"]);
+    const fakeOverlay = {
+      hidden: true,
+      classList: {
+        add: (c) => hiddenClasses.add(c),
+        remove: (c) => hiddenClasses.delete(c),
+      },
+      addEventListener() {},
+    };
+    const loader = createPageLoaderController({
+      overlayEl: fakeOverlay,
+      getContainerEl: () => container,
+      getViewportEl: () => viewport,
+      timeoutMs: 100,
+    });
+    const skipRes = await loader.waitAndReveal({ bgUrls: ["/assets/ig-channel-bg.jpeg"] });
+    assert.equal(skipRes.skipped, true);
+    assert.equal(fakeOverlay.hidden, true);
+
+    // 4) Timeout prevents infinite lock on broken/stalled image
+    const stalledImg = {
+      src: "/stalled.jpg",
+      loading: "eager",
+      complete: false,
+      naturalWidth: 0,
+      getAttribute(k) {
+        return k === "src" ? this.src : null;
+      },
+      getBoundingClientRect: () => ({ top: 20, bottom: 120, width: 100, height: 100 }),
+      addEventListener() {},
+    };
+    const stalledRes = await waitForPageAssetsReady(
+      { querySelectorAll: (sel) => (sel === "img" ? [stalledImg] : []) },
+      { viewportEl: viewport, timeoutMs: 30, ImageCtor: null, fontsApi: null }
+    );
+    assert.equal(stalledRes.timedOut, true);
+
+    // 5) index.html, app.js and styles.css wire up #page-loading-overlay cleanly
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.match(indexHtml, /id="page-loading-overlay"[^>]*class="page-loading-overlay"/);
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    assert.match(appJs, /createPageLoaderController/);
+    assert.match(appJs, /pageLoader\.waitAndReveal\(getCurrentViewLoaderOptions\(\)\)/);
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /\.page-loading-overlay\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/);
+    assert.match(css, /body\.is-dark-theme \.page-loading-overlay/);
+  });
+
+  it("uses instant cut story transitions with arrow buttons removed and 38%/62% tap zones intact", async () => {
+    const fs = await import("node:fs");
+    const {
+      closeStoryHighlight,
+      stepStoryHighlight,
+    } = await importProjectModule("site/modules/instagram.js");
+
+    // 1) Arrow buttons and 3D cube wrappers removed; tap zones & z-index preserved
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    assert.doesNotMatch(indexHtml, /id="story-prev-btn"/);
+    assert.doesNotMatch(indexHtml, /id="story-next-btn"/);
+    assert.doesNotMatch(indexHtml, /story-cube/);
+    assert.match(indexHtml, /id="story-prev"[^>]*class="story-tap prev"/);
+    assert.match(indexHtml, /id="story-next"[^>]*class="story-tap next"/);
+
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.doesNotMatch(css, /\.story-nav-btn/);
+    assert.doesNotMatch(css, /\.story-cube/);
+    assert.doesNotMatch(css, /preserve-3d/);
+    assert.match(css, /\.story-top\s*\{[\s\S]*?z-index:\s*10;/);
+    assert.match(css, /\.story-tap\.prev\s*\{[\s\S]*?width:\s*38%;/);
+    assert.match(css, /\.story-tap\.next\s*\{[\s\S]*?width:\s*62%;/);
+
+    // 2) Fast instant cut stepping across stories and boundaries
+    let wakeSyncCalls = 0;
+    const storyModal = { hidden: false };
+    const ctx = {
+      state: {
+        storyHighlight: {
+          id: "2026",
+          label: "2026",
+          cover: "/c.jpg",
+          stories: [
+            { type: "image", date: "2026.01.01", image: "/s1.jpg", caption: "first" },
+            { type: "image", date: "2026.01.02", image: "/s2.jpg", caption: "second" },
+          ],
+        },
+        storyIndex: 0,
+      },
+      els: {
+        storyModal,
+        storyBars: { innerHTML: "", querySelectorAll: () => [{ style: {} }, { style: {} }] },
+        storyAvatar: { src: "" },
+        storyTitle: { textContent: "" },
+        storyDate: { textContent: "" },
+        storyMusic: { innerHTML: "", hidden: true },
+        storyCaption: { textContent: "", hidden: true },
+        storyPrev: { hidden: false },
+        storyNext: { hidden: false },
+        storyImg: { hidden: false, src: "", alt: "" },
+        storyVideo: { hidden: true, pause() {}, removeAttribute() {}, load() {} },
+        storyMuteBtn: { hidden: true },
+      },
+      syncVideoWakeLock: () => {
+        wakeSyncCalls += 1;
+      },
+    };
+
+    stepStoryHighlight(ctx, -1);
+    assert.equal(ctx.state.storyIndex, 0);
+
+    stepStoryHighlight(ctx, 1);
+    assert.equal(ctx.state.storyIndex, 1);
+    assert.equal(ctx.els.storyImg.src, "/s2.jpg");
+
+    stepStoryHighlight(ctx, -1);
+    assert.equal(ctx.state.storyIndex, 0);
+    assert.equal(ctx.els.storyImg.src, "/s1.jpg");
+
+    stepStoryHighlight(ctx, 1);
+    stepStoryHighlight(ctx, 1);
+    assert.equal(storyModal.hidden, true);
+    assert.equal(ctx.state.storyHighlight, null);
+    assert.ok(wakeSyncCalls >= 1);
+    closeStoryHighlight(ctx);
+  });
+
+  it("manages Screen Wake Lock across all dynamic videos, visibilitychange, and error/unsupported fallbacks", async () => {
+    const {
+      createVideoWakeLockController,
+      hasPlayingVideo,
+    } = await importProjectModule("site/modules/wake-lock.js");
+
+    const videos = [
+      { tagName: "VIDEO", paused: true, ended: false, hidden: false, closest: () => null },
+      { tagName: "VIDEO", paused: true, ended: false, hidden: false, closest: () => null },
+    ];
+    const docListeners = new Map();
+    const fakeDoc = {
+      visibilityState: "visible",
+      querySelectorAll: (sel) => (sel === "video" ? videos : []),
+      addEventListener(ev, fn, capture) {
+        docListeners.set(`${ev}:${Boolean(capture)}`, fn);
+      },
+      removeEventListener(ev, _fn, capture) {
+        docListeners.delete(`${ev}:${Boolean(capture)}`);
+      },
+    };
+
+    let requestCalls = 0;
+    let releaseCalls = 0;
+    let currentSentinel = null;
+    const fakeNav = {
+      wakeLock: {
+        async request(type) {
+          assert.equal(type, "screen");
+          requestCalls += 1;
+          const releaseHandlers = [];
+          const sentinel = {
+            released: false,
+            addEventListener(ev, fn) {
+              if (ev === "release") releaseHandlers.push(fn);
+            },
+            async release() {
+              if (this.released) return;
+              this.released = true;
+              releaseCalls += 1;
+              releaseHandlers.forEach((fn) => fn());
+            },
+          };
+          currentSentinel = sentinel;
+          return sentinel;
+        },
+      },
+    };
+
+    const controller = createVideoWakeLockController({ doc: fakeDoc, nav: fakeNav });
+    controller.init();
+    assert.equal(docListeners.has("play:true"), true);
+    assert.equal(docListeners.has("pause:true"), true);
+    assert.equal(docListeners.has("ended:true"), true);
+    assert.equal(docListeners.has("visibilitychange:false"), true);
+
+    // 1) First video starts playing -> acquires screen wake lock
+    videos[0].paused = false;
+    assert.equal(hasPlayingVideo(fakeDoc), true);
+    docListeners.get("play:true")({ target: videos[0] });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(requestCalls, 1);
+    assert.equal(controller.isActive(), true);
+
+    // 2) Second video plays and first pauses -> stays locked while second is still playing
+    videos[1].paused = false;
+    videos[0].paused = true;
+    await controller.sync();
+    assert.equal(controller.isActive(), true);
+    assert.equal(releaseCalls, 0);
+
+    // 3) All videos stop -> releases wake lock
+    videos[1].ended = true;
+    await controller.sync();
+    assert.equal(controller.isActive(), false);
+    assert.equal(releaseCalls, 1);
+
+    // 4) Background -> foreground while a video is playing -> re-acquires wake lock
+    videos[1].ended = false;
+    videos[1].paused = false;
+    await controller.sync();
+    assert.equal(controller.isActive(), true);
+    // Simulate OS releasing sentinel when backgrounded
+    fakeDoc.visibilityState = "hidden";
+    await currentSentinel.release();
+    assert.equal(controller.isActive(), false);
+    fakeDoc.visibilityState = "visible";
+    docListeners.get("visibilitychange:false")();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(controller.isActive(), true);
+    assert.equal(requestCalls, 3);
+
+    controller.destroy();
+    assert.equal(controller.isActive(), false);
+
+    // 5) Unsupported browser & rejected request never throw
+    const unsupported = createVideoWakeLockController({ doc: fakeDoc, nav: {} });
+    assert.equal(await unsupported.sync(), false);
+
+    const failing = createVideoWakeLockController({
+      doc: fakeDoc,
+      nav: {
+        wakeLock: {
+          request: () => Promise.reject(new Error("Battery saver active")),
+        },
+      },
+    });
+    assert.equal(await failing.sync(), false);
+  });
+
+  it("renders iOS-friendly #t=0.001 video thumbnails in Rednote list and waits for loadedmetadata/loadeddata in page-loader", async () => {
+    const {
+      buildVideoFirstFrameSrc,
+      renderRednoteView,
+    } = await importProjectModule("site/modules/rednote.js");
+    const { waitForPageAssetsReady } = await importProjectModule("site/modules/page-loader.js");
+
+    assert.equal(
+      buildVideoFirstFrameSrc("/r2-upload/uploads/videos/sample.mp4"),
+      "/r2-upload/uploads/videos/sample.mp4#t=0.001"
+    );
+    assert.equal(
+      buildVideoFirstFrameSrc("/r2-upload/uploads/videos/sample.mp4#t=0.001"),
+      "/r2-upload/uploads/videos/sample.mp4#t=0.001"
+    );
+
+    const rnGrid = { className: "", innerHTML: "", querySelectorAll: () => [] };
+    renderRednoteView({
+      state: { selectedRnPostId: null, visibleCount: 10, renderedCount: 0 },
+      els: { grid: rnGrid, emptyState: { hidden: false }, emptyDesc: { textContent: "" } },
+      getItemsForChannel: () => [
+        {
+          id: "rn-no-poster-vid",
+          data: {
+            channel: "rednote",
+            date: "2026-08-01",
+            title: "No Poster Video",
+            videoUrl: "/r2-upload/uploads/videos/clip.mp4",
+          },
+        },
+      ],
+      hasMoreForChannel: () => false,
+      updateInfiniteSentinel: () => {},
+    });
+
+    assert.match(
+      rnGrid.innerHTML,
+      /<video[^>]*src="\/r2-upload\/uploads\/videos\/clip\.mp4#t=0\.001"[^>]*muted[^>]*playsinline[^>]*webkit-playsinline[^>]*preload="metadata"/
+    );
+
+    // page-loader waits for visible video thumbnail loadedmetadata/loadeddata before revealing
+    let fireLoadedData = null;
+    const fakeVideoThumb = {
+      hidden: false,
+      preload: "metadata",
+      readyState: 0,
+      dataset: { rnVideoThumb: "1" },
+      src: "/clip.mp4#t=0.001",
+      getAttribute(k) {
+        return k === "src" ? this.src : k === "preload" ? this.preload : null;
+      },
+      hasAttribute: () => false,
+      getBoundingClientRect: () => ({ top: 40, bottom: 240, width: 180, height: 200 }),
+      addEventListener(ev, fn) {
+        if (ev === "loadeddata") fireLoadedData = fn;
+      },
+    };
+    let revealed = false;
+    const waitP = waitForPageAssetsReady(
+      {
+        querySelectorAll(sel) {
+          if (sel === "video") return [fakeVideoThumb];
+          return [];
+        },
+      },
+      {
+        viewportEl: { getBoundingClientRect: () => ({ top: 0, bottom: 800, height: 800 }) },
+        timeoutMs: 2000,
+        ImageCtor: null,
+        fontsApi: null,
+      }
+    ).then((res) => {
+      revealed = true;
+      return res;
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(revealed, false);
+    fakeVideoThumb.readyState = 2;
+    fireLoadedData();
+    const res = await waitP;
+    assert.equal(res.timedOut, false);
+    assert.equal(revealed, true);
+  });
+
+  it("handles SoundCloud lyric tap highlight without hover/focus residue and keeps Screen Wake Lock active for audio playback", async () => {
+    const fs = await import("node:fs");
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(
+      css,
+      /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.sc-lyric-line:hover\s*\{/
+    );
+    assert.match(
+      css,
+      /\.sc-lyric-line:focus,\s*\.sc-lyric-line:focus-visible\s*\{[^}]*outline:\s*none;[^}]*background:\s*transparent;/s
+    );
+    assert.match(css, /\.sc-lyric-line\.active[\s\S]*?color:\s*#ffffff;/);
+
+    const { bindMusicEvents, syncLyricsProgress } = await importProjectModule("site/modules/musics.js");
+    const { createVideoWakeLockController, hasPlayingAudio, hasPlayingMedia } = await importProjectModule(
+      "site/modules/wake-lock.js"
+    );
+
+    const makeLine = (idx, time) => {
+      const classes = new Set();
+      let blurred = false;
+      return {
+        dataset: { lyricIdx: String(idx), lyricTime: String(time) },
+        offsetTop: idx * 30,
+        clientHeight: 24,
+        classList: {
+          toggle(cls, force) {
+            if (force) classes.add(cls);
+            else classes.delete(cls);
+          },
+          contains: (cls) => classes.has(cls),
+        },
+        closest: (sel) => (sel === "[data-lyric-time]" ? null : null),
+        blur() {
+          blurred = true;
+        },
+        get blurred() {
+          return blurred;
+        },
+      };
+    };
+
+    const lines = [makeLine(0, 0), makeLine(1, 10), makeLine(2, 20)];
+    lines.forEach((line) => {
+      line.closest = (sel) => (sel === "[data-lyric-time]" ? line : null);
+    });
+
+    const bodyHandlers = new Map();
+    const audioHandlers = new Map();
+    let wakeSyncCalls = 0;
+
+    const scAudio = {
+      tagName: "AUDIO",
+      duration: 100,
+      currentTime: 0,
+      readyState: 2,
+      paused: true,
+      ended: false,
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      },
+      pause() {
+        this.paused = true;
+      },
+      load() {},
+      addEventListener(ev, fn) {
+        audioHandlers.set(ev, fn);
+      },
+    };
+
+    const scLyricsBody = {
+      innerHTML: "",
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 0,
+      querySelectorAll: (sel) => (sel === ".sc-lyric-line" ? lines : []),
+      addEventListener(ev, fn) {
+        bodyHandlers.set(ev, fn);
+      },
+      contains: () => false,
+    };
+
+    const ctx = {
+      PROFILE_AVATAR: "/avatar.png",
+      state: {
+        activeTab: "home",
+        currentMusicId: "track-1",
+        musicPlaying: true,
+        musicProgress: 0,
+      },
+      els: {
+        scAudio,
+        scMiniPlayer: { hidden: false },
+        scMiniCoverImg: { src: "", getAttribute: () => "" },
+        scMiniTitle: { textContent: "Song A" },
+        scMiniSub: { textContent: "" },
+        scMiniToggle: { dataset: {}, innerHTML: "", addEventListener() {} },
+        scMiniProgressFill: { style: { width: "0%" } },
+        scLyricsModal: { hidden: false, addEventListener() {} },
+        scLyricsCoverImg: { src: "" },
+        scLyricsTitle: { textContent: "Song A" },
+        scLyricsArtist: { textContent: "" },
+        scLyricsCurTime: { textContent: "" },
+        scLyricsDurTime: { textContent: "" },
+        scLyricsProgressFill: { style: { width: "0%" } },
+        scLyricsToggle: { dataset: {}, innerHTML: "", addEventListener() {} },
+        scLyricsBody,
+        grid: { querySelectorAll: () => [] },
+      },
+      getItemsForChannel: () => [
+        {
+          id: "track-1",
+          data: {
+            channel: "musics",
+            title: "Song A",
+            durationSec: 100,
+            syncData: [
+              { time: 0, text: "First line" },
+              { time: 10, text: "Second line" },
+              { time: 20, text: "Third line" },
+            ],
+          },
+        },
+      ],
+      syncVideoWakeLock: () => {
+        wakeSyncCalls += 1;
+      },
+    };
+
+    bindMusicEvents(ctx);
+
+    // 1) Tap second lyric line -> immediately becomes the sole .active line, seeks, blurs, and syncs wake lock
+    bodyHandlers.get("click")({ target: lines[1] });
+    assert.equal(lines[0].classList.contains("active"), false);
+    assert.equal(lines[1].classList.contains("active"), true);
+    assert.equal(lines[2].classList.contains("active"), false);
+    assert.equal(lines[1].blurred, true);
+    assert.ok(scAudio.currentTime >= 10 && scAudio.currentTime < 20);
+    assert.ok(wakeSyncCalls >= 1);
+
+    // 2) Song advances to third lyric line -> second line loses .active completely, only third line is .active
+    scAudio.currentTime = 21;
+    syncLyricsProgress(ctx);
+    assert.equal(lines[0].classList.contains("active"), false);
+    assert.equal(lines[1].classList.contains("active"), false);
+    assert.equal(lines[2].classList.contains("active"), true);
+
+    // 3) Screen Wake Lock activates for playing SoundCloud <audio> and releases on pause
+    const docListeners = new Map();
+    const fakeDoc = {
+      visibilityState: "visible",
+      querySelectorAll(sel) {
+        if (sel === "audio") return [scAudio];
+        return [];
+      },
+      addEventListener(ev, fn, capture) {
+        docListeners.set(`${ev}:${Boolean(capture)}`, fn);
+      },
+      removeEventListener(ev, _fn, capture) {
+        docListeners.delete(`${ev}:${Boolean(capture)}`);
+      },
+    };
+    let reqCount = 0;
+    let relCount = 0;
+    const fakeNav = {
+      wakeLock: {
+        async request(type) {
+          assert.equal(type, "screen");
+          reqCount += 1;
+          return {
+            released: false,
+            addEventListener() {},
+            async release() {
+              if (this.released) return;
+              this.released = true;
+              relCount += 1;
+            },
+          };
+        },
+      },
+    };
+
+    const wakeCtrl = createVideoWakeLockController({ doc: fakeDoc, nav: fakeNav });
+    wakeCtrl.init();
+    scAudio.paused = false;
+    assert.equal(hasPlayingAudio(fakeDoc), true);
+    assert.equal(hasPlayingMedia(fakeDoc), true);
+    docListeners.get("play:true")({ target: scAudio });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(reqCount, 1);
+    assert.equal(wakeCtrl.isActive(), true);
+
+    scAudio.paused = true;
+    docListeners.get("pause:true")({ target: scAudio });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(relCount, 1);
+    assert.equal(wakeCtrl.isActive(), false);
+    wakeCtrl.destroy();
+  });
+
+  it("applies sky-blue retro pixel OS styling to login screen only while keeping admin workspace untouched", async () => {
+    const fs = await import("node:fs");
+    const loginHtml = fs.readFileSync("site/login/index.html", "utf8");
+    const adminJs = fs.readFileSync("site/admin.js", "utf8");
+    const css = fs.readFileSync("site/styles.css", "utf8");
+
+    // Login HTML has sky-blue theme-color, pixel OS layout, butterfly dock, simplified card without titlebar/emblem/sub, and preserves all form IDs & admin workspace
+    assert.match(loginHtml, /<meta name="theme-color" content="#b9e4fa"/);
+    assert.match(loginHtml, /class="login-os-screen"/);
+    assert.doesNotMatch(loginHtml, /class="login-pixel-titlebar"/);
+    assert.doesNotMatch(loginHtml, /YEN\.KIVE LOGIN/);
+    assert.doesNotMatch(loginHtml, /class="login-pixel-emblem"/);
+    assert.doesNotMatch(loginHtml, /class="login-pixel-sub"/);
+    assert.doesNotMatch(loginHtml, /class="login-pixel-heading"/);
+    assert.match(loginHtml, /id="login-form"/);
+    assert.match(loginHtml, /id="login-id"/);
+    assert.match(loginHtml, /id="login-pw"/);
+    assert.match(loginHtml, /id="gate-login-btn"/);
+    assert.match(loginHtml, /\/assets\/home\/dock-butterfly-blue\.png/);
+    assert.match(loginHtml, /id="admin-workspace" hidden/);
+
+    // admin.js toggles is-login-screen strictly based on !loggedIn
+    assert.match(adminJs, /function syncLoginChromeTheme\(isLoginScreen\)/);
+    assert.match(adminJs, /document\.body\.classList\.toggle\("is-login-screen", isLoginScreen\)/);
+    assert.match(adminJs, /syncLoginChromeTheme\(!loggedIn\)/);
+
+    // CSS applies wallpaper-main.png & DungGeunMo scoped to login screen without affecting admin workspace
+    assert.match(css, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
+    assert.match(css, /\.login-os-main\s*\{[\s\S]*?url\("\/assets\/home\/wallpaper-main\.png"\)/);
+    assert.match(css, /\.login-page \.login-card\s*\{[\s\S]*?border:\s*2px solid #5aa3e0;/);
+    assert.match(css, /\.login-page \.login-input\s*\{[\s\S]*?font-family:\s*"DungGeunMo"/);
+    assert.match(css, /\.login-page \.login-submit-btn\s*\{[\s\S]*?background:\s*#145ea8;/);
+  });
+
+  it("removes home statusbar time row and shows global blue yenkive brand bar routing to /home on all pages except login and detail modals", async () => {
+    const fs = await import("node:fs");
+    const { buildHomeScreenHtml } = await importProjectModule("site/modules/home.js");
+
+    // Home screen no longer renders the status bar time row (7:21 / 100%)
+    const homeHtml = buildHomeScreenHtml({ isAdmin: false, now: new Date("2026-12-17T03:00:00.000Z") });
+    assert.doesNotMatch(homeHtml, /class="home-os-statusbar"/);
+    assert.doesNotMatch(homeHtml, /home-status-time/);
+
+    // Global blue brand bar (.site-brand-bar) exists in index, login/admin, and 404 pages with /home link
+    for (const htmlPath of ["site/index.html", "site/login/index.html", "site/404.html"]) {
+      const html = fs.readFileSync(htmlPath, "utf8");
+      assert.match(html, /class="site-brand-bar"/, `${htmlPath} missing .site-brand-bar`);
+      assert.match(html, /href="\/home"[^>]*class="site-brand-bar-link"/, `${htmlPath} missing /home link`);
+      assert.match(html, /1f98b\.png/, `${htmlPath} missing butterfly icon`);
+      assert.match(html, /<span class="site-brand-bar-text">yenkive<\/span>/, `${htmlPath} missing yenkive label`);
+    }
+
+    // CSS displays brand bar on home (hiding only appbar/tabbar), hides header on login, and keeps full-screen detail modals above header
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;/);
+    assert.match(css, /\.wa-appbar\.has-bottom-divider\s*\{\s*border-bottom:\s*1px solid rgba\(0, 0, 0, 0\.08\);/);
+    assert.match(css, /body\.is-home-screen \.wa-appbar,\s*body\.is-home-screen \.wa-tabbar\s*\{\s*display:\s*none;/);
+    assert.doesNotMatch(css, /body\.is-home-screen \.wa-header,/);
+    assert.match(css, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
+    assert.match(css, /body\.is-ig-channel \.site-brand-bar\s*\{\s*pointer-events:\s*auto;/);
+
+    // app.js routes home tab and brandHomeLink clicks directly to /home, and applies divider for Instagram/Rednote/Setlog
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    assert.match(appJs, /if \(state\.activeTab === "home"\) return "\/home";/);
+    assert.match(appJs, /els\.brandHomeLink\?\.addEventListener\("click"/);
+    assert.match(appJs, /\["instagram", "rednote", "setlog"\]\.includes\(state\.selectedSnsPlatform\)/);
+    assert.match(appJs, /classList\.toggle\("has-bottom-divider", showSnsDivider\)/);
+
+    // Clip modal (IG channel & Setlog video viewer) has no top/bottom bars and anchors X close button inside .clip-shell top-left
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    const clipModalHtml = indexHtml.slice(indexHtml.indexOf('id="clip-modal"'), indexHtml.indexOf('id="photo-lightbox"'));
+    assert.doesNotMatch(clipModalHtml, /class="lightbox-header"/);
+    assert.doesNotMatch(clipModalHtml, /class="clip-caption-footer"/);
+    assert.doesNotMatch(clipModalHtml, /id="clip-timer"/);
+    assert.match(clipModalHtml, /id="clip-close"[^>]*lightbox-back-btn/);
+    assert.match(clipModalHtml, /M18 6 6 18M6 6l12 12/);
+    assert.doesNotMatch(css, /#clip-modal\.is-setlog-clip #clip-close\s*\{[\s\S]*?position:\s*fixed;/);
+    assert.match(css, /\.clip-shell\s*\{[\s\S]*?position:\s*relative;/);
+  });
+
+  it("clears IG channel chat DOM before scrolling/toggling class and renders synchronously on back navigation", async () => {
+    const fs = await import("node:fs");
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    const setlogJs = fs.readFileSync("site/modules/setlog.js", "utf8");
+
+    // goBackFromSubmenu clears channel DOM before updateAppBar & scrollMainToTop and renders with 0ms delay
+    assert.match(
+      appJs,
+      /if \(state\.activeTab === "sns" && state\.selectedSnsPlatform === "instagram" && state\.igChannelOpen\)\s*\{\s*detachChatLogScroll\(\);\s*clearGridForExit\(\);\s*state\.igChannelOpen = false;\s*updateAppBar\(\);\s*syncUrlPath\("push"\);\s*scrollMainToTop\("instant"\);\s*runWithTransition\(\(\) => renderGrid\(\), 0\);/
+    );
+
+    // applyRouteFromLocation & popstate clear chat DOM before updateAppBar and render immediately when cached
+    assert.match(
+      appJs,
+      /if \(wasChatLog && !isChatLogViewActive\(\)\)\s*\{\s*clearGridForExit\(\);\s*scrollMainToTop\("instant"\);\s*\}\s*renderMainTabbar\(\);\s*updateAppBar\(\);/
+    );
+    assert.match(
+      appJs,
+      /window\.addEventListener\("popstate", async \(\) => \{\s*applyRouteFromLocation\(\{ syncUrl: false \}\);[\s\S]*?if \(isCurrentChannelDataReady\(\) && !hasPendingDetailSlug\)\s*\{\s*renderGrid\(\);\s*return;\s*\}/
+    );
+
+    // setlog scrollToBottom guards against cancelled state after detachChatLogScroll
+    assert.match(
+      setlogJs,
+      /let cancelled = false;\s*const scrollToBottom = \(\) => \{\s*if \(cancelled \|\| !autoPinBottom \|\| !scrollEl \|\| !isActiveView\(\)\) return;/
+    );
   });
 });

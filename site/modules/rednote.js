@@ -6,6 +6,7 @@ import {
   isSafeHttpUrl,
   normalizeMediaItems,
   resolveCoverImage,
+  tryAutoplayVideoWithSound,
 } from "../shared.js";
 
 export function getRednotePosts(items) {
@@ -59,11 +60,18 @@ export function getRednotePosts(items) {
   return assignDateRouteSlugs(fromDb);
 }
 
+export function buildVideoFirstFrameSrc(url) {
+  if (!url) return "";
+  const trimmed = String(url).trim();
+  if (!trimmed) return "";
+  return trimmed.includes("#") ? trimmed : `${trimmed}#t=0.001`;
+}
+
 function renderRednoteCardHtml(post) {
   const thumbHtml = post.cover
-    ? `<img src="${escapeHtml(post.cover)}" alt="${escapeHtml(post.title)}" loading="lazy" />`
+    ? `<img src="${escapeHtml(post.cover)}" alt="${escapeHtml(post.title)}" loading="lazy" decoding="async"${post.videoUrl ? ` data-rn-video-fallback="${escapeHtml(post.videoUrl)}"` : ""} />`
     : post.videoUrl
-      ? `<video src="${escapeHtml(post.videoUrl)}" muted playsinline preload="metadata"></video>`
+      ? `<video src="${escapeHtml(buildVideoFirstFrameSrc(post.videoUrl))}" muted playsinline webkit-playsinline preload="metadata" data-rn-video-thumb="1"></video>`
       : "";
 
   return `
@@ -76,13 +84,96 @@ function renderRednoteCardHtml(post) {
         <h3 class="rn-card-title">${escapeHtml(post.title)}</h3>
         <div class="rn-card-footer">
           <span class="rn-author">
-            <img src="${escapeHtml(post.avatar)}" alt="" />
+            <img src="${escapeHtml(post.avatar)}" alt="" loading="lazy" decoding="async" />
             <span>${escapeHtml(post.author)}</span>
           </span>
         </div>
       </div>
     </article>
   `;
+}
+
+function syncRednoteVideoPlayback(containerEl, activeIdx) {
+  if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
+  const slides = containerEl.querySelectorAll(".rn-carousel-slide");
+  if (slides.length > 0) {
+    slides.forEach((slideEl, i) => {
+      const videoEl = slideEl.querySelector("video");
+      if (!videoEl) return;
+      if (i === activeIdx) {
+        tryAutoplayVideoWithSound(videoEl);
+      } else if (typeof videoEl.pause === "function") {
+        videoEl.pause();
+      }
+    });
+    return;
+  }
+
+  const singleVideo = containerEl.querySelector("video");
+  if (singleVideo) {
+    tryAutoplayVideoWithSound(singleVideo);
+  }
+}
+
+export function updateRednoteCarouselSlide(rootEl, nextIdx) {
+  if (!rootEl || typeof rootEl.querySelector !== "function") return false;
+  const mediaEl = rootEl.querySelector("[data-rn-carousel]");
+  const trackEl = mediaEl?.querySelector(".rn-carousel-track");
+  if (!mediaEl || !trackEl) return false;
+
+  const total = Number(mediaEl.dataset?.rnTotal) || 0;
+  if (total <= 1) return false;
+
+  const clamped = Math.max(0, Math.min(nextIdx, total - 1));
+  mediaEl.dataset.rnIndex = String(clamped);
+  trackEl.style.transform = `translate3d(-${clamped * 100}%, 0, 0)`;
+
+  const counterEl = mediaEl.querySelector(".ig-media-counter");
+  if (counterEl) counterEl.textContent = `${clamped + 1}/${total}`;
+
+  const prevBtn = mediaEl.querySelector(".ig-carousel-nav.prev");
+  const nextBtn = mediaEl.querySelector(".ig-carousel-nav.next");
+  if (prevBtn) prevBtn.hidden = clamped <= 0;
+  if (nextBtn) nextBtn.hidden = clamped >= total - 1;
+
+  rootEl.querySelectorAll(".rn-detail-dot").forEach((dot, i) => {
+    dot.classList.toggle("active", i === clamped);
+  });
+
+  syncRednoteVideoPlayback(mediaEl, clamped);
+  return true;
+}
+
+function bindRednoteTouchSwipe(mediaEl, onStep) {
+  if (!mediaEl || typeof mediaEl.addEventListener !== "function") return;
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+
+  mediaEl.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    },
+    { passive: true }
+  );
+
+  mediaEl.addEventListener(
+    "touchend",
+    (e) => {
+      if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        onStep(dx < 0 ? 1 : -1);
+      }
+    },
+    { passive: true }
+  );
 }
 
 export function renderRednotePostDetail(ctx, postId) {
@@ -116,26 +207,45 @@ export function renderRednotePostDetail(ctx, postId) {
   const showPrev = multi && idx > 0;
   const showNext = multi && idx < slides.length - 1;
 
-  let mediaHtml = "";
-  if (current) {
-    const navHtml = `
-      ${multi ? `<span class="ig-media-counter">${idx + 1}/${slides.length}</span>` : ""}
-      ${showPrev ? `<button type="button" class="ig-carousel-nav prev" data-rn-slide="-1" aria-label="이전 미디어">‹</button>` : ""}
-      ${showNext ? `<button type="button" class="ig-carousel-nav next" data-rn-slide="1" aria-label="다음 미디어">›</button>` : ""}
-    `;
+  const renderSlideInner = (slide, isActive) => {
+    if (slide.type === "video") {
+      return `<video${isActive ? ' id="rn-detail-video"' : ""} src="${escapeHtml(slide.url)}" poster="${escapeHtml(slide.thumbUrl || post.cover)}" controls playsinline webkit-playsinline${isActive ? " autoplay" : ""} loop preload="${isActive ? "auto" : "metadata"}"></video>`;
+    }
+    return `<img src="${escapeHtml(slide.url)}" alt="${escapeHtml(post.title)}" loading="eager" decoding="async" />`;
+  };
 
+  let mediaHtml = "";
+  if (multi) {
+    const slidesHtml = slides
+      .map(
+        (slide, i) => `
+          <div class="rn-carousel-slide${slide.type === "video" ? " is-video" : " is-photo"}" data-slide-idx="${i}">
+            ${renderSlideInner(slide, i === idx)}
+          </div>
+        `
+      )
+      .join("");
+    mediaHtml = `
+      <div class="rn-detail-media is-photo is-carousel" data-rn-carousel="1" data-rn-total="${slides.length}" data-rn-index="${idx}">
+        <div class="rn-carousel-track" style="transform: translate3d(-${idx * 100}%, 0, 0)">
+          ${slidesHtml}
+        </div>
+        <span class="ig-media-counter">${idx + 1}/${slides.length}</span>
+        <button type="button" class="ig-carousel-nav prev" data-rn-slide="-1" aria-label="이전 미디어"${showPrev ? "" : " hidden"}>‹</button>
+        <button type="button" class="ig-carousel-nav next" data-rn-slide="1" aria-label="다음 미디어"${showNext ? "" : " hidden"}>›</button>
+      </div>
+    `;
+  } else if (current) {
     if (current.type === "video") {
       mediaHtml = `
         <div class="rn-detail-media is-video">
-          <video id="rn-detail-video" src="${escapeHtml(current.url)}" poster="${escapeHtml(current.thumbUrl || post.cover)}" controls playsinline muted autoplay loop></video>
-          ${navHtml}
+          ${renderSlideInner(current, true)}
         </div>
       `;
     } else {
       mediaHtml = `
         <div class="rn-detail-media is-photo">
-          <img src="${escapeHtml(current.url)}" alt="${escapeHtml(post.title)}" />
-          ${navHtml}
+          ${renderSlideInner(current, true)}
         </div>
       `;
     }
@@ -157,7 +267,7 @@ export function renderRednotePostDetail(ctx, postId) {
 
   els.grid.innerHTML = `
     <div class="rn-detail-author">
-      <img src="${escapeHtml(post.avatar)}" alt="${escapeHtml(post.author)}" />
+      <img src="${escapeHtml(post.avatar)}" alt="${escapeHtml(post.author)}" decoding="async" />
       <span class="rn-detail-author-name">${escapeHtml(post.author)}</span>
     </div>
     ${mediaHtml}
@@ -170,13 +280,83 @@ export function renderRednotePostDetail(ctx, postId) {
     </div>
   `;
 
-  if (current?.type === "image") {
-    const rnMediaEl = els.grid.querySelector(".rn-detail-media.is-photo");
-    const photoUrls = slides.filter((s) => s.type === "image").map((s) => s.url);
-    if (rnMediaEl && photoUrls.length) {
-      applyWidestMediaRatio(rnMediaEl, photoUrls);
+  const rnMediaEl = els.grid.querySelector?.(".rn-detail-media");
+  if (rnMediaEl) {
+    const ratioUrls = slides
+      .map((s) => (s?.type === "image" ? s.url : s?.thumbUrl || ""))
+      .filter(Boolean);
+    if (ratioUrls.length > 0 && (multi || current?.type !== "video")) {
+      applyWidestMediaRatio(rnMediaEl, ratioUrls);
+    }
+
+    syncRednoteVideoPlayback(rnMediaEl, idx);
+
+    if (multi) {
+      bindRednoteTouchSwipe(rnMediaEl, (delta) => {
+        const next = Math.max(0, Math.min(state.rnSlideIndex + delta, slides.length - 1));
+        if (next !== state.rnSlideIndex) {
+          state.rnSlideIndex = next;
+          updateRednoteCarouselSlide(els.grid, next);
+        }
+      });
     }
   }
+}
+
+function hydrateRednoteVideoThumbs(rootEl) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+
+  const bindVideoThumb = (videoEl) => {
+    if (!videoEl || videoEl.dataset?.rnThumbBound === "1") return;
+    if (videoEl.dataset) videoEl.dataset.rnThumbBound = "1";
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.setAttribute?.("muted", "");
+    videoEl.setAttribute?.("playsinline", "");
+    videoEl.setAttribute?.("webkit-playsinline", "");
+
+    const markReady = () => {
+      videoEl.classList?.add("is-thumb-ready");
+      if (videoEl.readyState >= 1 && videoEl.currentTime === 0) {
+        try {
+          videoEl.currentTime = 0.001;
+        } catch {
+          // ignore seek errors before stream allows seeking
+        }
+      }
+    };
+
+    if (videoEl.readyState >= 2) {
+      markReady();
+      return;
+    }
+    videoEl.addEventListener?.("loadedmetadata", markReady, { once: true });
+    videoEl.addEventListener?.("loadeddata", markReady, { once: true });
+  };
+
+  rootEl.querySelectorAll("video[data-rn-video-thumb]").forEach(bindVideoThumb);
+
+  // 썸네일 이미지 로드 실패 시 영상 첫 프레임(#t=0.001)으로 안전 폴백
+  rootEl.querySelectorAll("img[data-rn-video-fallback]").forEach((imgEl) => {
+    if (imgEl.dataset?.rnFallbackBound === "1") return;
+    if (imgEl.dataset) imgEl.dataset.rnFallbackBound = "1";
+    imgEl.addEventListener?.(
+      "error",
+      () => {
+        const videoUrl = imgEl.dataset?.rnVideoFallback;
+        if (!videoUrl || typeof document === "undefined") return;
+        const videoEl = document.createElement("video");
+        videoEl.src = buildVideoFirstFrameSrc(videoUrl);
+        videoEl.muted = true;
+        videoEl.playsInline = true;
+        videoEl.preload = "metadata";
+        videoEl.dataset.rnVideoThumb = "1";
+        imgEl.replaceWith?.(videoEl);
+        bindVideoThumb(videoEl);
+      },
+      { once: true }
+    );
+  });
 }
 
 export function renderRednoteView(ctx, { append = false } = {}) {
@@ -226,6 +406,7 @@ export function renderRednoteView(ctx, { append = false } = {}) {
       </div>
     `;
   }
+  hydrateRednoteVideoThumbs(els.grid);
   state.renderedCount = end;
   updateInfiniteSentinel(end < posts.length || ctx.hasMoreForChannel("rednote"));
 }
@@ -245,7 +426,9 @@ export function handleRednoteInteraction(ctx, target) {
       const next = Math.max(0, Math.min(state.rnSlideIndex + delta, total - 1));
       if (next !== state.rnSlideIndex) {
         state.rnSlideIndex = next;
-        renderRednoteView(ctx);
+        if (!updateRednoteCarouselSlide(ctx.els?.grid, next)) {
+          renderRednoteView(ctx);
+        }
       }
     }
     return true;
@@ -258,9 +441,7 @@ export function handleRednoteInteraction(ctx, target) {
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    runWithTransition(() => {
-      renderGrid();
-    }, 180);
+    renderGrid();
     return true;
   }
 

@@ -44,13 +44,52 @@ function loadImageElementFromFile(file) {
   });
 }
 
+export const MAX_IMAGE_UPLOAD_WIDTH = 800;
+
+export function computeResizedDimensions(width, height, maxWidth = MAX_IMAGE_UPLOAD_WIDTH) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  const limit = Number(maxWidth) || MAX_IMAGE_UPLOAD_WIDTH;
+  if (w <= 0 || h <= 0) {
+    return { width: 0, height: 0, resized: false };
+  }
+  if (w > limit) {
+    return {
+      width: limit,
+      height: Math.max(1, Math.round((h * limit) / w)),
+      resized: true,
+    };
+  }
+  return { width: w, height: h, resized: false };
+}
+
+function normalizeImageFilename(name, targetMime) {
+  const base = String(name || "image").trim() || "image";
+  const targetExt = targetMime === "image/webp" ? "webp" : "jpg";
+  if (/\.[a-z0-9]{1,8}$/i.test(base)) {
+    return base.replace(/\.[a-z0-9]{1,8}$/i, `.${targetExt}`);
+  }
+  return `${base}.${targetExt}`;
+}
+
 /**
- * PNG 이미지를 고화질 JPG(quality 0.94)로 자동 변환합니다.
+ * 업로드할 이미지를 최적화합니다:
+ * - 가로길이가 800px을 초과하면 비율을 유지해 가로 800px로 축소
+ * - 모든 PNG 이미지는 용량 절약을 위해 JPG로 변환 (투명 배경은 흰색 처리)
  */
-export async function convertPngToHighQualityJpg(file) {
-  const isPng =
-    file.type === "image/png" || /\.png$/i.test(String(file.name || ""));
-  if (!isPng) return file;
+export async function optimizeImageForUpload(
+  file,
+  { maxWidth = MAX_IMAGE_UPLOAD_WIDTH, quality = 0.9 } = {}
+) {
+  if (!file) return file;
+  const mime = String(file.type || "").toLowerCase();
+  const name = String(file.name || "");
+  const isGif = mime === "image/gif" || /\.gif$/i.test(name);
+  const isPng = mime === "image/png" || /\.png$/i.test(name);
+  const isImage =
+    mime.startsWith("image/") || /\.(png|jpe?g|webp|bmp|avif)$/i.test(name);
+
+  if (!isImage || isGif) return file;
 
   let width = 0;
   let height = 0;
@@ -67,24 +106,50 @@ export async function convertPngToHighQualityJpg(file) {
       height = source.naturalHeight || source.height;
     }
 
+    const dims = computeResizedDimensions(width, height, maxWidth);
+    if (dims.width <= 0 || dims.height <= 0) return file;
+    if (!isPng && !dims.resized) return file;
+
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = dims.width;
+    canvas.height = dims.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(source, 0, 0, width, height);
+    const desiredMime = isPng
+      ? "image/jpeg"
+      : mime === "image/webp"
+        ? "image/webp"
+        : "image/jpeg";
 
-    const jpgBlob = await new Promise((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.94)
+    if (desiredMime === "image/jpeg") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, dims.width, dims.height);
+    }
+    ctx.imageSmoothingEnabled = true;
+    if ("imageSmoothingQuality" in ctx) {
+      ctx.imageSmoothingQuality = "high";
+    }
+    ctx.drawImage(source, 0, 0, dims.width, dims.height);
+
+    let finalMime = desiredMime;
+    let blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, finalMime, quality)
     );
-    if (!jpgBlob) return file;
+    if (!blob && finalMime !== "image/jpeg") {
+      finalMime = "image/jpeg";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, dims.width, dims.height);
+      ctx.drawImage(source, 0, 0, dims.width, dims.height);
+      blob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", quality)
+      );
+    }
+    if (!blob) return file;
 
-    const jpgName = String(file.name || "image.png").replace(/\.png$/i, ".jpg");
-    return new File([jpgBlob], jpgName, {
-      type: "image/jpeg",
+    const outName = normalizeImageFilename(name || "image", finalMime);
+    return new File([blob], outName, {
+      type: finalMime,
       lastModified: Date.now(),
     });
   } finally {
@@ -92,6 +157,13 @@ export async function convertPngToHighQualityJpg(file) {
       source.close();
     }
   }
+}
+
+/**
+ * 기존 호환용 별칭: PNG->JPG 변환 및 가로 800px 초과 이미지 축소
+ */
+export async function convertPngToHighQualityJpg(file) {
+  return optimizeImageForUpload(file);
 }
 
 function buildUniqueUploadFile(file, prefix = "") {
@@ -108,7 +180,7 @@ function buildUniqueUploadFile(file, prefix = "") {
 }
 
 export async function uploadMediaFile(state, file, onProgress, prefix = "") {
-  const convertedFile = await convertPngToHighQualityJpg(file);
+  const convertedFile = await optimizeImageForUpload(file);
   const displayName = convertedFile.name;
   const uploadFile = buildUniqueUploadFile(convertedFile, prefix);
 
@@ -185,7 +257,7 @@ export async function createThumbnailFile(file, maxSize = 360) {
   }
 }
 
-export async function extractVideoPosterFile(videoFile, maxWidth = 360) {
+export async function extractVideoPosterAndDuration(videoFile, maxWidth = 360) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(videoFile);
     const video = document.createElement("video");
@@ -194,9 +266,13 @@ export async function extractVideoPosterFile(videoFile, maxWidth = 360) {
     video.playsInline = true;
     video.preload = "metadata";
 
+    let durationSec = 0;
     const cleanup = () => URL.revokeObjectURL(url);
 
     video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        durationSec = video.duration;
+      }
       video.currentTime = Math.min(0.5, (video.duration || 1) * 0.2);
     };
 
@@ -213,26 +289,30 @@ export async function extractVideoPosterFile(videoFile, maxWidth = 360) {
         canvas.toBlob(
           (blob) => {
             cleanup();
-            if (blob) {
-              resolve(new File([blob], "poster.jpg", { type: "image/jpeg" }));
-            } else {
-              resolve(null);
-            }
+            resolve({
+              posterFile: blob ? new File([blob], "poster.jpg", { type: "image/jpeg" }) : null,
+              durationSec,
+            });
           },
           "image/jpeg",
           0.78
         );
       } catch {
         cleanup();
-        resolve(null);
+        resolve({ posterFile: null, durationSec });
       }
     };
 
     video.onerror = () => {
       cleanup();
-      resolve(null);
+      resolve({ posterFile: null, durationSec });
     };
   });
+}
+
+export async function extractVideoPosterFile(videoFile, maxWidth = 360) {
+  const { posterFile } = await extractVideoPosterAndDuration(videoFile, maxWidth);
+  return posterFile;
 }
 
 export async function extractEmbeddedAudioCover(file) {
@@ -385,7 +465,7 @@ export function renderUploadedVideoPreview(ctx) {
       <span class="uploaded-file-name">🎬 ${escapeHtml(state.uploadedVideo.name || "업로드된 영상")}</span>
       <button type="button" class="btn btn-danger btn-sm" id="remove-video-btn">제거</button>
     </div>
-    <video src="${escapeHtml(state.uploadedVideo.url)}" controls playsinline muted></video>
+    <video src="${escapeHtml(state.uploadedVideo.url)}" controls playsinline muted preload="metadata"></video>
   `;
   const removeBtn = document.getElementById("remove-video-btn");
   if (removeBtn) {
@@ -490,7 +570,7 @@ export async function removeMediaItem(ctx, index) {
 
 function channelAllowsVideoInUnifiedDropzone(state, els) {
   const ch = state.selectedChannel;
-  if (ch === "rednote") return true;
+  if (ch === "rednote" || ch === "photos") return true;
   if (ch === "instagram") {
     const igKind = els.igKind?.value || "feed";
     return igKind === "feed" || igKind.startsWith("highlight-");
@@ -519,51 +599,64 @@ export async function handleUnifiedMediaUpload(ctx, fileList) {
     return;
   }
 
-  for (let i = 0; i < files.length; i += 1) {
-    const file = files[i];
+  const isIgReelsThumb =
+    state.selectedChannel === "instagram" && els.igKind?.value === "reels";
+  const targetFiles = isIgReelsThumb ? files.slice(0, 1) : files;
+
+  for (let i = 0; i < targetFiles.length; i += 1) {
+    const file = targetFiles[i];
     const isVideo = file.type.startsWith("video/");
-    els.uploadStatus.textContent = `업로드 중 (${i + 1}/${files.length}): ${file.name}`;
+    els.uploadStatus.textContent = `업로드 중 (${i + 1}/${targetFiles.length}): ${file.name}`;
 
     try {
       const result = await uploadMediaFile(state, file, (info) => {
         if (info?.stage) {
-          els.uploadStatus.textContent = `${isVideo ? "영상" : "원본"} 업로드 중 (${i + 1}/${files.length}) · ${info.stage}`;
+          els.uploadStatus.textContent = `${isVideo ? "영상" : "원본"} 업로드 중 (${i + 1}/${targetFiles.length}) · ${info.stage}`;
         }
       });
 
       let thumbUrl = "";
+      let durationSec = 0;
       if (isVideo) {
-        // 영상은 첫 번째 슬라이드이거나 프리뷰 표시용으로 360px 포스터 추출
-        els.uploadStatus.textContent = `영상 썸네일 추출 중 (${i + 1}/${files.length}): ${file.name}`;
-        const posterFile = await extractVideoPosterFile(file, 360);
-        if (posterFile) {
-          const posterUploaded = await uploadMediaFile(state, posterFile, null, "thumbs");
+        // 영상은 첫 번째 슬라이드이거나 프리뷰 표시용으로 360px 포스터 및 영상 길이 추출
+        els.uploadStatus.textContent = `영상 썸네일 추출 중 (${i + 1}/${targetFiles.length}): ${file.name}`;
+        const extracted = await extractVideoPosterAndDuration(file, 360);
+        durationSec = extracted.durationSec || 0;
+        if (extracted.posterFile) {
+          const posterUploaded = await uploadMediaFile(state, extracted.posterFile, null, "thumbs");
           thumbUrl = posterUploaded.url;
         }
       } else {
-        // 썸네일 최적화 정책: Photos(개별 사진), 하이라이트(개별 스토리) 또는 첫 번째 슬라이드만 360px 썸네일 생성
+        // 썸네일 최적화 정책: Photos(개별 사진), 하이라이트(개별 스토리), 릴스 썸네일 또는 첫 번째 슬라이드만 360px 썸네일 생성
         const isIgHighlight =
           state.selectedChannel === "instagram" &&
           String(els.igKind?.value || "").startsWith("highlight-");
         const needThumb =
           state.selectedChannel === "photos" ||
           isIgHighlight ||
+          isIgReelsThumb ||
           state.mediaItems.length === 0;
         if (needThumb) {
-          els.uploadStatus.textContent = `360px 썸네일 생성 중 (${i + 1}/${files.length}): ${file.name}`;
+          els.uploadStatus.textContent = `360px 썸네일 생성 중 (${i + 1}/${targetFiles.length}): ${file.name}`;
           const thumbFile = await createThumbnailFile(file, 360);
           const thumbResult = await uploadMediaFile(state, thumbFile, null, "thumbs");
           thumbUrl = thumbResult.url;
         }
       }
 
-      state.mediaItems.push({
+      const nextEntry = {
         type: isVideo ? "video" : "image",
         url: result.url,
         thumbUrl,
         name: result.name || file.name,
+        durationSec: isVideo ? durationSec : 0,
         _file: isVideo ? null : file,
-      });
+      };
+      if (isIgReelsThumb) {
+        state.mediaItems = [nextEntry];
+      } else {
+        state.mediaItems.push(nextEntry);
+      }
       syncLegacyMediaArrays(state);
       renderUploadedPreviews(ctx);
       ctx.onMediaListChanged?.();
@@ -574,7 +667,9 @@ export async function handleUnifiedMediaUpload(ctx, fileList) {
   }
 
   const count = state.mediaItems.length;
-  els.uploadStatus.textContent = `업로드 완료! 현재 ${count}개의 미디어가 첨부되었습니다. (◀ / ▶ 버튼으로 순서 변경 가능)`;
+  els.uploadStatus.textContent = isIgReelsThumb
+    ? "릴스 썸네일 사진이 선택되었습니다."
+    : `업로드 완료! 현재 ${count}개의 미디어가 첨부되었습니다. (◀ / ▶ 버튼으로 순서 변경 가능)`;
   els.fileInput.value = "";
 }
 
@@ -598,12 +693,12 @@ export async function handleVideoFileUpload(ctx, fileList) {
     state.uploadedVideo = result;
     renderUploadedVideoPreview(ctx);
 
-    if (state.mediaItems.length === 0) {
-      els.videoUploadStatus.textContent = "영상에서 360px 썸네일 추출 중...";
-      const posterFile = await extractVideoPosterFile(file, 360);
-      if (posterFile) {
-        const posterUploaded = await uploadMediaFile(state, posterFile, null, "thumbs");
-        state.uploadedVideo.posterUrl = posterUploaded.url;
+    els.videoUploadStatus.textContent = "영상에서 360px 썸네일 추출 중...";
+    const posterFile = await extractVideoPosterFile(file, 360);
+    if (posterFile) {
+      const posterUploaded = await uploadMediaFile(state, posterFile, null, "thumbs");
+      state.uploadedVideo.posterUrl = posterUploaded.url;
+      if (state.mediaItems.length === 0) {
         state.uploadedImages = [posterUploaded.url];
         state.uploadedThumbs = [posterUploaded.url];
       }

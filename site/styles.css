@@ -1,7 +1,13 @@
 :root {
-  /* Outer desktop backdrop (sample.png style black margins) */
+  /* Outer desktop backdrop (#000000 fixed on PC; brand blue on home, theme bottom chrome on other mobile pages) */
   --outer-bg: #000000;
-  --shell-width: 500px;
+  --brand-topbar-bg: #145ea8;
+  --home-chrome-top-bg: #b9e4fa;
+  --home-chrome-bottom-bg: #e5f6fe;
+  --light-chrome-bg: #ffffff;
+  --dark-chrome-bg: #0f0f12;
+  --bottom-chrome-bg: #ffffff;
+  --shell-width: 440px;
 
   /* Monochrome theme palette (with soft light gray topbar) */
   --topbar-accent: #f3f3f4;
@@ -57,6 +63,7 @@ html {
     system-ui, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   background-color: var(--outer-bg);
   color: var(--text);
+  touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -70,8 +77,50 @@ body {
   display: flex;
   justify-content: center;
   line-height: 1.45;
+  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+}
+
+@font-face {
+  font-family: "DungGeunMo";
+  src: url("/assets/DungGeunMo.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+.home-cal-header {
+  font-family: "DungGeunMo", sans-serif;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --outer-bg: var(--brand-topbar-bg);
+    --bottom-chrome-bg: var(--light-chrome-bg);
+  }
+
+  html:has(body:not(.is-home-screen):not(.is-login-screen)),
+  body:not(.is-home-screen):not(.is-login-screen) {
+    --outer-bg: var(--bottom-chrome-bg);
+  }
+
+  html:has(body.is-dark-theme),
+  body.is-dark-theme,
+  html:has(body.is-ig-channel),
+  body.is-ig-channel {
+    --bottom-chrome-bg: var(--dark-chrome-bg);
+  }
+
+  html:has(body.is-home-screen),
+  body.is-home-screen {
+    --outer-bg: var(--brand-topbar-bg);
+  }
+
+  html:has(body.is-login-screen),
+  body.is-login-screen {
+    --outer-bg: var(--home-chrome-top-bg);
+  }
 }
 
 input,
@@ -123,6 +172,7 @@ img {
 
 @media (max-width: 520px) {
   .mobile-shell {
+    max-width: 100%;
     border-left: none;
     border-right: none;
     box-shadow: none;
@@ -143,7 +193,7 @@ img {
 .wa-topbar {
   background: var(--topbar-accent);
   color: var(--topbar-text);
-  padding: 6px 14px;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -167,6 +217,50 @@ img {
   height: 18px;
   object-fit: contain;
   flex-shrink: 0;
+}
+
+/* Global Blue Brand Top Bar (top.webp) */
+.site-brand-bar {
+  background: #145ea8;
+  color: #ffffff;
+  padding: calc(5px + env(safe-area-inset-top, 0px)) 14px 5px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 100%;
+}
+
+.site-brand-bar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  padding: 1px 4px 1px 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.14s ease;
+}
+
+.site-brand-bar-link:hover {
+  opacity: 0.9;
+}
+
+.site-brand-bar-link:active {
+  opacity: 0.78;
+}
+
+.site-brand-bar-icon {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.site-brand-bar-text {
+  color: #ffffff;
 }
 
 /* =========================================================
@@ -276,6 +370,7 @@ img {
   flex-direction: column;
   cursor: pointer;
   min-width: 0;
+  contain: layout style;
 }
 
 .photo-grid-thumb {
@@ -426,6 +521,7 @@ img {
   flex-direction: column;
   cursor: pointer;
   min-width: 0;
+  contain: layout style;
 }
 
 .live-thumb {
@@ -554,6 +650,7 @@ img {
   display: flex;
   flex-direction: column;
   cursor: pointer;
+  contain: layout style;
 }
 
 .wide-video-thumb {
@@ -749,6 +846,10 @@ img {
   transition: transform 0.15s ease;
 }
 
+.ig-highlight-ring.is-inactive {
+  background: #c7c7cc;
+}
+
 .ig-highlight-item:active .ig-highlight-ring {
   transform: scale(0.95);
 }
@@ -935,7 +1036,6 @@ img {
 .ig-post-media[data-ig-photo] {
   width: 100% !important;
   height: auto !important;
-  aspect-ratio: auto !important;
   min-height: 0 !important;
   max-height: none !important;
   flex: none !important;
@@ -948,6 +1048,56 @@ img {
   height: auto !important;
   max-height: none !important;
   object-fit: contain !important;
+  display: block;
+}
+
+.ig-post-media.is-carousel,
+.rn-detail-media.is-carousel {
+  position: relative;
+  width: 100% !important;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: #000;
+  touch-action: pan-y;
+}
+
+.ig-carousel-track,
+.rn-carousel-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.ig-carousel-slide,
+.rn-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  overflow: hidden;
+}
+
+.ig-carousel-slide img,
+.ig-carousel-slide video,
+.rn-carousel-slide img,
+.rn-carousel-slide video {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  display: block;
+}
+
+.ig-carousel-slide.is-yt-embed iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
   display: block;
 }
 
@@ -1089,6 +1239,7 @@ img {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-anchor: none;
 }
 
 .setlog-date-divider {
@@ -1257,7 +1408,13 @@ img {
   max-height: 290px;
   object-fit: cover;
   display: block;
+  opacity: 1;
   transition: transform 0.22s ease;
+}
+
+.rn-card-media video {
+  min-height: 140px;
+  background: #111827;
 }
 
 .rn-card:hover .rn-card-media img,
@@ -1475,8 +1632,8 @@ img {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 5;
-  padding: 10px 12px 18px;
+  z-index: 10;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 18px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, transparent 100%);
   display: flex;
   flex-direction: column;
@@ -1488,8 +1645,17 @@ img {
   gap: 4px;
 }
 
+.story-bars.is-dense {
+  gap: 2px;
+}
+
+.story-bars.is-ultra-dense {
+  gap: 1px;
+}
+
 .story-bar {
   flex: 1;
+  min-width: 0;
   height: 2.5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.32);
@@ -1562,30 +1728,38 @@ img {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 5;
   padding: 28px 16px calc(18px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.76) 0%, transparent 100%);
   color: #ffffff;
   font-size: 0.88rem;
   line-height: 1.45;
+  pointer-events: none;
 }
 
 .story-tap {
   position: absolute;
-  top: 70px;
-  bottom: 70px;
-  width: 36%;
+  top: 0;
+  bottom: 0;
   background: transparent;
   border: none;
+  padding: 0;
+  margin: 0;
   cursor: pointer;
-  z-index: 4;
+  z-index: 6;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .story-tap.prev {
   left: 0;
+  width: 38%;
 }
 
 .story-tap.next {
   right: 0;
+  width: 62%;
 }
 
 /* ---------- Short 2-Second Clip Player Modal ---------- */
@@ -1600,6 +1774,7 @@ img {
 }
 
 .clip-shell {
+  position: relative;
   width: 100%;
   max-width: var(--shell-width);
   height: 100vh;
@@ -1618,27 +1793,29 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 16px;
   overflow: hidden;
+  cursor: pointer;
 }
 
 .clip-video-box {
   position: relative;
   width: 100%;
-  max-width: 360px;
+  max-width: 100%;
   max-height: 100%;
   border-radius: 12px;
   overflow: hidden;
-  background: #0b0f17;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+  background: transparent;
+  cursor: default;
 }
 
 .clip-video-box video {
   width: 100%;
-  max-height: 70dvh;
+  max-height: 82dvh;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   background: #000000;
+  border-radius: 12px;
 }
 
 .clip-timer-pill {
@@ -1943,6 +2120,7 @@ img {
   border-top: 1px solid #2b2f38;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .sc-mini-progress-track {
@@ -2115,13 +2293,27 @@ img {
   transition: color 0.2s ease, transform 0.2s ease;
   word-break: keep-all;
   cursor: pointer;
+  background: transparent;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.sc-lyric-line:hover {
-  color: rgba(255, 255, 255, 0.78);
+.sc-lyric-line:focus,
+.sc-lyric-line:focus-visible {
+  outline: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.42);
 }
 
-.sc-lyric-line.active {
+@media (hover: hover) and (pointer: fine) {
+  .sc-lyric-line:hover {
+    color: rgba(255, 255, 255, 0.78);
+  }
+}
+
+.sc-lyric-line.active,
+.sc-lyric-line.active:focus,
+.sc-lyric-line.active:focus-visible {
   color: #ffffff;
 }
 
@@ -2678,9 +2870,11 @@ img {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--bg);
   scrollbar-width: thin;
   scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
@@ -2823,7 +3017,7 @@ img {
 
 .wa-main.admin-main {
   background: var(--bg-muted);
-  padding: 12px 12px 24px;
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
   gap: 12px;
 }
 
@@ -3977,6 +4171,42 @@ img {
   cursor: pointer;
 }
 
+.manage-channel-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.manage-channel-tab {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface, #ffffff);
+  color: var(--text-muted);
+  border-radius: 10px;
+  padding: 8px 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manage-channel-tab:hover {
+  border-color: rgba(0, 0, 0, 0.22);
+  color: var(--text);
+}
+
+.manage-channel-tab.active {
+  background: #18181b;
+  border-color: #18181b;
+  color: #ffffff;
+}
+
 .admin-list {
   display: flex;
   flex-direction: column;
@@ -4284,29 +4514,208 @@ img {
 }
 
 /* =========================================================
-   Standard Login Page (non-modal)
+   Standard Login Page (Sky-Blue Retro Pixel OS Theme)
+   Note: Base .login-input / .login-notice kept intact for secret modal reuse;
+         all pixel OS styles are scoped to body.is-login-screen / .login-page.
    ========================================================= */
+body.is-login-screen .wa-header {
+  display: none;
+}
+
+body.is-login-screen .mobile-shell {
+  position: relative;
+  z-index: 1;
+  background-color: var(--home-chrome-top-bg);
+}
+
+body.is-login-screen .wa-main.admin-main {
+  padding: 0;
+  gap: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: var(--home-chrome-top-bg);
+  display: flex;
+  flex-direction: column;
+}
+
 .login-page {
-  min-height: calc(100vh - 220px);
-  min-height: calc(100dvh - 220px);
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background-color: var(--home-chrome-top-bg);
+}
+
+.login-os-screen {
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-top-bg);
+}
+
+.login-os-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-top-bg);
+  background-image: url("/assets/home/wallpaper-main.png");
+  background-size: 100% 100%;
+  background-position: center top;
+  background-repeat: no-repeat;
+}
+
+.login-os-stage {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 14px;
+  padding: 18px 20px 28px;
 }
 
-.login-card {
+.login-page .login-card {
   width: 100%;
-  max-width: 340px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 24px 22px 20px;
+  max-width: 336px;
+  background: #ffffff;
+  border: 2px solid #5aa3e0;
+  border-radius: 8px;
+  padding: 0;
+  overflow: hidden;
   text-align: center;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  box-shadow:
+    inset 0 0 0 2px #d9f1ff,
+    0 0 0 2px rgba(255, 255, 255, 0.72),
+    4px 4px 0 rgba(30, 77, 123, 0.2);
+}
+
+.login-pixel-titlebar {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 9px 10px 8px 12px;
+  background: #a8e2ff;
+  border-bottom: 2px solid #5aa3e0;
+  box-shadow: inset 0 2px 0 #d9f4ff;
+}
+
+.login-pixel-title-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.login-pixel-title-icon {
+  width: 20px;
+  height: auto;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.login-pixel-title-text {
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.86rem;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: #1e4d7b;
+  line-height: 1;
+}
+
+.login-pixel-window-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.login-pixel-dot {
+  width: 10px;
+  height: 10px;
+  background: #e5f6fe;
+  border: 2px solid #5aa3e0;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.login-pixel-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid #5aa3e0;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #1e4d7b;
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.96rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: inset -1px -1px 0 #bfe6fc;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .login-pixel-close:hover {
+    background: #eaf7ff;
+    color: #145ea8;
+  }
+}
+
+.login-pixel-close:active {
+  transform: translateY(1px);
+  background: #d9f1ff;
+}
+
+.login-pixel-body {
+  padding: 24px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  background: #ffffff;
+}
+
+.login-pixel-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.login-pixel-emblem {
+  width: 44px;
+  height: auto;
+  image-rendering: pixelated;
+  margin-bottom: 2px;
+}
+
+.login-pixel-heading {
+  margin: 0;
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 1.24rem;
+  font-weight: 400;
+  color: #1e4d7b;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.login-pixel-sub {
+  margin: 0;
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.78rem;
+  color: #6394bc;
+  letter-spacing: 0.04em;
 }
 
 .login-form {
@@ -4329,6 +4738,14 @@ img {
   color: var(--text-secondary);
 }
 
+.login-page .login-label {
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.86rem;
+  font-weight: 400;
+  color: #1e4d7b;
+  letter-spacing: 0.01em;
+}
+
 .login-input {
   width: 100%;
   padding: 10px 12px;
@@ -4346,6 +4763,29 @@ img {
   border-color: var(--wa-green);
 }
 
+.login-page .login-input {
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.92rem;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 2px solid #78b9eb;
+  background: #f4fbff;
+  color: #163a5f;
+  box-shadow: inset 2px 2px 0 rgba(90, 163, 224, 0.16);
+}
+
+.login-page .login-input::placeholder {
+  color: #8ab3d4;
+}
+
+.login-page .login-input:focus {
+  background: #ffffff;
+  border-color: #145ea8;
+  box-shadow:
+    inset 2px 2px 0 rgba(20, 94, 168, 0.12),
+    0 0 0 2px rgba(168, 226, 255, 0.7);
+}
+
 .login-notice {
   margin: 0;
   width: 100%;
@@ -4358,6 +4798,15 @@ img {
   text-align: center;
 }
 
+.login-page .login-notice {
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.82rem;
+  border-radius: 4px;
+  border: 2px solid #f28fb1;
+  background: #fff2f6;
+  color: #c2255c;
+}
+
 .login-submit-btn {
   width: 100%;
   margin-top: 4px;
@@ -4367,21 +4816,62 @@ img {
   font-size: 0.9rem;
 }
 
+.login-page .login-submit-btn {
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.98rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  padding: 11px 16px;
+  border-radius: 4px;
+  background: #145ea8;
+  color: #ffffff;
+  border: 2px solid #0e4680;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 0 rgba(10, 42, 82, 0.32),
+    0 3px 0 #78b9eb;
+  transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.1s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .login-page .login-submit-btn:hover:not(:disabled) {
+    background: #1b6fc4;
+  }
+}
+
+.login-page .login-submit-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(10, 42, 82, 0.28),
+    0 1px 0 #78b9eb;
+}
+
 .login-submit-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
 .login-back-link {
-  margin-top: 10px;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  padding: 4px 8px;
-  transition: color 0.15s ease;
+  margin-top: 2px;
+  font-family: "DungGeunMo", sans-serif;
+  font-size: 0.82rem;
+  color: #1e4d7b;
+  background: #eaf7ff;
+  border: 2px solid #96cbeb;
+  border-radius: 4px;
+  padding: 6px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.login-back-link:hover {
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .login-back-link:hover {
+    background: #d9f1ff;
+    border-color: #5aa3e0;
+    color: #145ea8;
+  }
 }
 
 /* =========================================================
@@ -5075,21 +5565,6 @@ body.is-dark-theme .ios-spinner span {
   flex-direction: column;
 }
 
-/* Light theme mobile top/bottom margin background colors (mobile only) */
-@media (max-width: 520px) {
-  body:not(.is-dark-theme) {
-    background: linear-gradient(
-      to bottom,
-      var(--topbar-accent) 0px,
-      var(--topbar-accent) 60px,
-      #000000 60px,
-      #000000 calc(100vh - 60px),
-      var(--bg) calc(100vh - 60px),
-      var(--bg) 100%
-    );
-  }
-}
-
 /* Upload thumbnail drag and drop styling */
 .upload-thumb {
   cursor: grab;
@@ -5144,9 +5619,9 @@ body.is-dark-theme .ios-spinner span {
   inset: 0;
   z-index: 1200;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  padding: 20px;
+  padding: 0;
   background: rgba(0, 0, 0, 0.94) !important;
   /* backdrop-filter 제거: 실시간 블러 연산이 영상 프레임을 깎아먹는 주원인 */
 }
@@ -5155,46 +5630,22 @@ body.is-dark-theme .ios-spinner span {
   display: none;
 }
 
-/* 카드 박스 배경·테두리 제거 및 중앙 정렬 */
-#clip-modal.is-setlog-clip > * {
-  background: transparent !important;
-  box-shadow: none !important;
-  border: none !important;
-  padding: 0 !important;
+/* 사이트 쉘 영역(max-width: 440px, 100dvh)을 유지해 닫기 버튼이 사이트 맨 상단 왼쪽에 고정되도록 함 */
+#clip-modal.is-setlog-clip .clip-shell {
+  position: relative;
+  background: transparent;
+  box-shadow: none;
+  border: none;
   width: 100%;
-  max-width: 440px;
+  max-width: var(--shell-width);
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
 }
 
-/* 위/아래 제목, 날짜, 캡션, 타이머 전부 숨김 */
-#clip-modal.is-setlog-clip #clip-title,
-#clip-modal.is-setlog-clip #clip-sub,
-#clip-modal.is-setlog-clip #clip-caption,
-#clip-modal.is-setlog-clip #clip-timer {
-  display: none !important;
-}
-
-/* 좌측 상단 원형 X 버튼 */
-#clip-modal.is-setlog-clip #clip-close {
-  position: fixed;
-  top: 22px;
-  left: 20px;
-  z-index: 1210;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(60, 60, 62, 0.85) !important;
-  color: #ffffff;
-  font-size: 18px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
+#clip-modal.is-setlog-clip .clip-stage {
+  padding: 20px;
 }
 
 /* 가운데 크게 둥근 모서리로 재생되는 영상 */
@@ -5500,7 +5951,8 @@ body.is-dark-theme .ios-spinner span {
   cursor: pointer;
 }
 
-.ig-reel-cell img {
+.ig-reel-cell img,
+.ig-reel-cell video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -5508,7 +5960,8 @@ body.is-dark-theme .ios-spinner span {
   transition: transform 0.2s ease, opacity 0.15s ease;
 }
 
-.ig-reel-cell:active img {
+.ig-reel-cell:active img,
+.ig-reel-cell:active video {
   opacity: 0.82;
 }
 
@@ -5772,43 +6225,6 @@ body.is-dark-theme .ios-spinner span {
   display: block;
 }
 
-.story-nav-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 6;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-  font-size: 1.3rem;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  backdrop-filter: blur(4px);
-  transition: background 0.15s ease;
-}
-
-.story-nav-btn:hover {
-  background: rgba(255, 255, 255, 0.38);
-}
-
-.story-nav-btn.prev {
-  left: 10px;
-}
-
-.story-nav-btn.next {
-  right: 10px;
-}
-
-.story-nav-btn[hidden] {
-  display: none;
-}
-
 /* Instagram 🦋 Channel View */
 .ig-view.is-ig-channel {
   min-height: 100%;
@@ -5877,50 +6293,41 @@ body.is-dark-theme .ios-spinner span {
   cursor: default;
 }
 
-/* Admin Highlight New Name & 20-Item Limit Warning */
+/* Admin Highlight New Name */
 .ig-new-highlight-wrap {
   margin-top: 8px;
 }
 
-.ig-highlight-limit-alert {
-  margin-top: 8px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: #fff2f0;
-  border: 1px solid #ffccc7;
+.photo-album-inline-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
 }
 
-.ig-highlight-limit-alert[hidden] {
-  display: none;
+.photo-album-inline-row + .photo-album-inline-row {
+  margin-top: 8px;
 }
 
-.ig-highlight-limit-text {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.45;
-  color: #cf1322;
-  font-weight: 500;
+.photo-album-inline-row .select,
+.photo-album-inline-row .input {
+  flex: 1;
+  min-width: 0;
 }
 
-/* 라이트박스 상단 바 영역 제거 및 투명 뒤로가기 버튼만 오버레이 */
-.ig-channel-log {
-  position: relative;
-  background: transparent !important;
+.photo-album-inline-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
-.ig-channel-log::before {
+/* Instagram 🦋 Channel: 고정 배경 레이어 + 상단 바 제거(뒤로가기 버튼만 오버레이) */
+body.is-ig-channel .mobile-shell {
+  background: #0f0f12;
+}
+
+body.is-ig-channel .mobile-shell::before {
   content: "";
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 500px; /* 앱 컨테이너 최대 너비에 맞춤 */
+  position: absolute;
+  inset: 0;
   z-index: 0;
   background-image: url("/assets/ig-channel-bg.jpeg");
   background-size: cover;
@@ -5929,7 +6336,899 @@ body.is-dark-theme .ios-spinner span {
   pointer-events: none;
 }
 
+body.is-ig-channel .wa-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: transparent;
+  pointer-events: none;
+}
+
+body.is-ig-channel .wa-appbar {
+  background: transparent;
+  border-bottom: none;
+}
+
+body.is-ig-channel .wa-appbar.has-center-title .wa-appbar-center,
+body.is-ig-channel .wa-appbar.has-center-title .wa-appbar-actions,
+body.is-ig-channel .wa-appbar-center,
+body.is-ig-channel .wa-appbar-actions {
+  display: none !important;
+}
+
+body.is-ig-channel #nav-back-btn,
+body.is-ig-channel .site-brand-bar {
+  pointer-events: auto;
+}
+
+body.is-ig-channel .wa-main {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+.ig-channel-log {
+  position: relative;
+  background: transparent !important;
+  padding-top: calc(92px + env(safe-area-inset-top, 0px));
+}
+
 .ig-channel-log > * {
   position: relative;
   z-index: 1;
+}
+
+/* =========================================================
+   Pixel OS Home Screen (img.PNG Theme)
+   ========================================================= */
+body.is-home-screen .wa-appbar,
+body.is-home-screen .wa-tabbar {
+  display: none;
+}
+
+body.is-home-screen .wa-header {
+  background: #145ea8;
+}
+
+body.is-home-screen .mobile-shell {
+  position: relative;
+  z-index: 1;
+  background-color: var(--home-chrome-bottom-bg);
+}
+
+body.is-home-screen .wa-main {
+  padding: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: var(--home-chrome-bottom-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.home-os-view {
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.home-os-screen {
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-bottom-bg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Home First-Load Overlay (covers .mobile-shell app area only, smooth fade-out) */
+.home-loading-overlay,
+.page-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background-color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.24s ease;
+}
+
+.home-loading-overlay,
+body.is-home-screen .page-loading-overlay {
+  background-color: var(--home-chrome-bottom-bg);
+}
+
+body.is-dark-theme .page-loading-overlay,
+body.is-ig-channel .page-loading-overlay {
+  background-color: var(--dark-chrome-bg);
+}
+
+.home-loading-overlay.is-hidden,
+.page-loading-overlay.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-loading-overlay .ios-spinner span,
+body.is-home-screen .page-loading-overlay .ios-spinner span {
+  background: #1e4d7b;
+}
+
+body.is-dark-theme .page-loading-overlay .ios-spinner span,
+body.is-ig-channel .page-loading-overlay .ios-spinner span {
+  background: #b4b4c0;
+}
+
+.home-os-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-top-bg);
+  background-image: url("/assets/home/wallpaper-main.png");
+  background-size: 100% 100%;
+  background-position: center top;
+  background-repeat: no-repeat;
+  padding-bottom: 14px;
+}
+
+/* Status Bar (80% Home Scale) */
+.home-os-statusbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 6px;
+  color: #111418;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+}
+
+.home-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.home-status-signal {
+  width: 14px;
+  height: 10px;
+}
+
+.home-status-wifi {
+  width: 13px;
+  height: 10px;
+}
+
+.home-status-time {
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-status-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.home-status-pct {
+  font-size: 0.74rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-status-battery {
+  width: 21px;
+  height: 11px;
+}
+
+/* 4-Column iOS Pixel Widget & App Grid (Apps Size Preserved, Tighter Side Margins) */
+.home-widget-grid {
+  width: min(88%, 356px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+  column-gap: 5.8%;
+  row-gap: clamp(10px, 2.6vw, 17px);
+  padding: clamp(14px, 3vw, 22px) 0 0;
+  align-items: center;
+}
+
+/* 2x2 Real-Time KST Calendar Widget */
+.home-calendar-widget {
+  grid-column: 1 / 3;
+  grid-row: 1 / 3;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 622 / 621;
+  container-type: inline-size;
+}
+
+.home-calendar-frame-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+.home-calendar-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+
+.home-cal-header {
+  position: absolute;
+  top: 4.5%;
+  left: 6.5%;
+  right: 6.5%;
+  height: 15.5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 3.2%;
+  color: #1e4d7b;
+  font-size: 9.2cqi;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.home-cal-body {
+  position: absolute;
+  top: 25.5%;
+  left: 5.5%;
+  right: 5.5%;
+  bottom: 5.2%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.5% 2% 2.5%;
+}
+
+.home-cal-dow-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  margin-bottom: 1.5%;
+}
+
+.home-cal-dow {
+  font-size: 6.2cqi;
+  font-weight: 700;
+  color: #111111;
+  line-height: 1.2;
+}
+
+.home-cal-dow.is-weekend {
+  font-weight: 400;
+  color: #2b3440;
+}
+
+.home-cal-days {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  row-gap: 1.5%;
+}
+
+.home-cal-day {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 6.6cqi;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.home-cal-day.is-weekend {
+  font-weight: 400;
+  color: #2b3440;
+}
+
+.home-cal-day > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 10.6cqi;
+  height: 10.6cqi;
+  border-radius: 3.2cqi;
+}
+
+.home-cal-day.is-today > span {
+  background: #145ea8;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.home-calendar-widget.is-six-weeks .home-cal-day {
+  font-size: 5.9cqi;
+}
+
+.home-calendar-widget.is-six-weeks .home-cal-day > span {
+  min-width: 9.2cqi;
+  height: 9.2cqi;
+}
+
+/* 1x1 Pixel App Icon Tiles */
+.home-app-tile {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, filter 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-app-tile:hover {
+  transform: translateY(-2px) scale(1.04);
+  filter: drop-shadow(0 4px 8px rgba(52, 118, 178, 0.22));
+}
+
+.home-app-tile:active {
+  transform: scale(0.93);
+}
+
+.home-app-tile:focus-visible {
+  outline: 2px solid #145ea8;
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+
+.home-app-tile img {
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.tile-instagram {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.tile-rednote {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.tile-setlog {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.tile-musics {
+  grid-column: 4;
+  grid-row: 2;
+}
+
+.tile-videos {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.tile-photos {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* 2x2 Cat Photo Widget */
+.home-photo-widget {
+  grid-column: 3 / 5;
+  grid-row: 3 / 5;
+  width: 100%;
+  aspect-ratio: 629 / 620;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-photo-widget img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+/* Bottom Butterfly Dock (~80% Home Scale) */
+.home-os-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  flex-shrink: 0;
+  width: 100%;
+  height: calc(clamp(66px, 10.8dvh, 92px) + env(safe-area-inset-bottom, 0px));
+  border-top: 2px solid #96cbeb;
+  background-color: var(--home-chrome-bottom-bg);
+  background-image: url("/assets/home/wallpaper-dock.png");
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9%;
+  padding: 0 12% env(safe-area-inset-bottom, 0px);
+}
+
+.home-dock-item {
+  width: clamp(44px, 12.2%, 59px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.home-dock-item img {
+  width: 100%;
+  height: auto;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* 숨겨진 관리자 나비: 마우스오버/클릭 시 어떠한 시각 효과도 표시하지 않음 */
+.home-dock-admin {
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-dock-admin:focus-visible {
+  outline: none;
+}
+
+/* =========================================================
+   iOS 26 Liquid Glass App Page Layout (img.png Style)
+   ========================================================= */
+.wa-appbar {
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
+  min-height: calc(62px + env(safe-area-inset-top, 0px));
+  border-bottom: none;
+  background: var(--bg);
+}
+
+.site-brand-bar + .wa-appbar {
+  padding-top: 10px;
+  min-height: 54px;
+}
+
+.wa-appbar.has-bottom-divider {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.wa-appbar.has-center-title {
+  grid-template-columns: 44px 1fr 44px;
+}
+
+.wa-page-title {
+  font-size: 1.04rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.appbar-circle-btn,
+.wa-appbar .icon-btn.appbar-circle-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111111;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.appbar-circle-btn:hover,
+.wa-appbar .icon-btn.appbar-circle-btn:hover {
+  background: #f5f5f7;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09);
+}
+
+.appbar-circle-btn:active,
+.wa-appbar .icon-btn.appbar-circle-btn:active {
+  transform: scale(0.93);
+  opacity: 0.9;
+}
+
+.appbar-circle-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* Dark Theme Liquid Glass Appbar */
+body.is-dark-theme .wa-appbar {
+  background: #0f0f12;
+  border-bottom: none;
+}
+
+body.is-dark-theme .wa-page-title {
+  color: #f4f4f6;
+}
+
+body.is-dark-theme .appbar-circle-btn,
+body.is-dark-theme .wa-appbar .icon-btn.appbar-circle-btn {
+  background: rgba(34, 34, 42, 0.88);
+  color: #f4f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+body.is-dark-theme .appbar-circle-btn:hover,
+body.is-dark-theme .wa-appbar .icon-btn.appbar-circle-btn:hover {
+  background: rgba(48, 48, 58, 0.94);
+}
+
+/* Segmented Capsule Submenu (img.png 개인 / 공유 / 활동 Style) */
+#videos-chrome {
+  padding: 2px 16px 12px;
+  background: var(--bg);
+}
+
+body.is-dark-theme #videos-chrome {
+  background: #0f0f12;
+}
+
+.videos-subnav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  position: static;
+}
+
+.videos-subnav-btn {
+  flex-direction: row;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #3f3f46;
+  background: transparent;
+}
+
+.videos-subnav-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.videos-subnav-btn:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: #111111;
+}
+
+.videos-subnav-btn.active {
+  background: #e8e8ed;
+  color: #111111;
+  font-weight: 600;
+}
+
+.videos-subnav-btn.active::after {
+  display: none;
+}
+
+body.is-dark-theme .videos-subnav {
+  background: rgba(26, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.is-dark-theme .videos-subnav-btn {
+  color: #a1a1aa;
+}
+
+body.is-dark-theme .videos-subnav-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #f4f4f6;
+}
+
+body.is-dark-theme .videos-subnav-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* Year / Custom Submenu Capsule Bar */
+.videos-year-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 16px 12px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.year-chip {
+  flex: 1 0 auto;
+  text-align: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #3f3f46;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.year-chip:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: #111111;
+}
+
+.year-chip.active {
+  background: #e8e8ed;
+  color: #111111;
+  font-weight: 600;
+}
+
+body.is-dark-theme .videos-year-bar {
+  background: rgba(26, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.is-dark-theme .year-chip {
+  background: transparent;
+  border: none;
+  color: #a1a1aa;
+}
+
+body.is-dark-theme .year-chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+body.is-dark-theme .year-chip.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+/* Photos Album 2-Column Rounded Square Grid (img.png Body Style) */
+.photos-albums-view {
+  width: 100%;
+  background: var(--bg);
+}
+
+.album-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 6px 16px 24px;
+}
+
+.album-card.album-row {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-bottom: none;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #e9eaef;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.album-card.album-row:hover {
+  background: #e9eaef;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.13);
+}
+
+.album-card.album-row:active {
+  background: #e9eaef;
+  transform: scale(0.97);
+}
+
+.album-card-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.album-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.album-card-empty {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #e5e7eb 0%, #cfd4dc 100%);
+}
+
+.album-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 50%,
+    rgba(0, 0, 0, 0.58) 100%
+  );
+  pointer-events: none;
+}
+
+.album-card-meta {
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 11px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.album-card-name {
+  margin: 0;
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-card-count {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.76rem;
+  font-weight: 500;
+  flex-shrink: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Photos Grid Video Support & Duration Badge (00.02) */
+.photo-grid-thumb {
+  position: relative;
+}
+
+.photo-grid-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-video-duration {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  z-index: 2;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.64);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Minimal Photo/Video Lightbox (Back Button Only, Click Backdrop to Close) */
+.lightbox-shell {
+  position: relative;
+}
+
+.lightbox-back-btn {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  z-index: 20;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(30, 30, 36, 0.72);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.lightbox-back-btn:hover {
+  background: rgba(52, 52, 62, 0.88);
+}
+
+.lightbox-back-btn:active {
+  transform: scale(0.93);
+}
+
+.lightbox-back-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.lightbox-stage {
+  cursor: pointer;
+}
+
+.lightbox-stage img,
+.lightbox-stage video {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  display: block;
+  cursor: default;
+}
+
+/* Rendering containment for high-count card grids & lists */
+.ig-grid-cell,
+.ig-reel-cell,
+.rn-card,
+.sc-track-card {
+  contain: layout style;
 }

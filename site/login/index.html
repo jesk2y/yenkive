@@ -3,8 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f3f3f4" />
+    <meta name="theme-color" content="#b9e4fa" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>로그인 · yen.kive</title>
+    <link rel="preload" href="/assets/DungGeunMo.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
@@ -12,32 +14,48 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <script>
+      (function () {
+        var p = (window.location.pathname || "/login").replace(/\/index\.html$/i, "").replace(/\/+$/, "") || "/";
+        var isLogin = p.toLowerCase() !== "/admin";
+        var isTouchDevice = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+        var themeColor = isLogin ? "#b9e4fa" : "#145ea8";
+        var outerBg = !isTouchDevice ? "#000000" : isLogin ? themeColor : "#ffffff";
+
+        document.body.classList.toggle("is-login-screen", isLogin);
+        document.documentElement.style.setProperty("--outer-bg", outerBg);
+        document.documentElement.style.setProperty("--bottom-chrome-bg", "#ffffff");
+        document.documentElement.style.backgroundColor = outerBg;
+        document.documentElement.style.backgroundImage = "";
+        document.body.style.backgroundColor = outerBg;
+        document.body.style.backgroundImage = "";
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", themeColor);
+      })();
+    </script>
     <div class="mobile-shell">
       <header class="wa-header">
-        <div class="wa-topbar">
-          <a href="/" class="wa-brand-mini">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/home" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
             <img
-              class="wa-brand-icon"
+              class="site-brand-bar-icon"
               src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
               alt=""
-              width="18"
-              height="18"
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
             />
-            <span id="site-title">~2026</span>
+            <span class="site-brand-bar-text">yenkive</span>
           </a>
-
-          <div class="wa-topbar-actions">
-            <a href="/" class="topbar-link">← 홈</a>
-          </div>
         </div>
-
         <div class="wa-appbar has-center-title">
           <div class="wa-appbar-left">
-            <a href="/" class="icon-btn" aria-label="돌아가기">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 12H5M12 19l-7-7 7-7" />
+            <button type="button" id="admin-back-btn" class="icon-btn appbar-circle-btn" aria-label="뒤로 가기">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
               </svg>
-            </a>
+            </button>
           </div>
 
           <div class="wa-appbar-center">
@@ -51,43 +69,88 @@
       </header>
 
       <main class="wa-main admin-main">
-        <!-- 비로그인 상태: 일반 로그인 화면 -->
+        <!-- 비로그인 상태: 홈 화면 스타일 하늘색 레트로 픽셀 로그인 화면 -->
         <section id="login-page" class="login-page" hidden>
-          <div class="login-card">
-            <form id="login-form" class="login-form" novalidate>
-              <div class="login-field">
-                <label for="login-id" class="login-label">아이디</label>
-                <input
-                  id="login-id"
-                  class="login-input"
-                  type="text"
-                  placeholder="아이디를 입력하세요"
-                  autocomplete="username"
-                  autofocus
-                  required
-                />
+          <div class="login-os-screen">
+            <div class="login-os-main">
+              <header class="home-os-statusbar" aria-hidden="true">
+                <div class="home-status-left">
+                  <svg class="home-status-signal" viewBox="0 0 18 12" fill="currentColor">
+                    <rect x="0.5" y="8" width="2.6" height="3.5" rx="0.7" />
+                    <rect x="4.8" y="5.8" width="2.6" height="5.7" rx="0.7" />
+                    <rect x="9.1" y="3.3" width="2.6" height="8.2" rx="0.7" />
+                    <rect x="13.4" y="0.8" width="2.6" height="10.7" rx="0.7" />
+                  </svg>
+                  <svg class="home-status-wifi" viewBox="0 0 18 13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                    <path d="M1.6 4.4C5.7 0.7 12.3 0.7 16.4 4.4" />
+                    <path d="M4.5 7.4C7 5.1 11 5.1 13.5 7.4" />
+                    <circle cx="9" cy="10.6" r="1.2" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+                <span class="home-status-time">7:21</span>
+                <div class="home-status-right">
+                  <span class="home-status-pct">100%</span>
+                  <svg class="home-status-battery" viewBox="0 0 26 13" fill="none">
+                    <rect x="0.8" y="1" width="21.5" height="11" rx="2.6" stroke="currentColor" stroke-width="1.3" />
+                    <rect x="2.6" y="2.8" width="17.9" height="7.4" rx="1.2" fill="currentColor" />
+                    <path d="M23.8 4.4v4.2a1.4 1.4 0 0 0 0-4.2Z" fill="currentColor" />
+                  </svg>
+                </div>
+              </header>
+
+              <div class="login-os-stage">
+                <div class="login-card">
+                  <div class="login-pixel-body">
+                    <form id="login-form" class="login-form" novalidate>
+                      <div class="login-field">
+                        <label for="login-id" class="login-label">아이디</label>
+                        <input
+                          id="login-id"
+                          class="login-input"
+                          type="text"
+                          placeholder="아이디를 입력하세요"
+                          autocomplete="username"
+                          autofocus
+                          required
+                        />
+                      </div>
+
+                      <div class="login-field">
+                        <label for="login-pw" class="login-label">비밀번호</label>
+                        <input
+                          id="login-pw"
+                          class="login-input"
+                          type="password"
+                          placeholder="비밀번호를 입력하세요"
+                          autocomplete="current-password"
+                          required
+                        />
+                      </div>
+
+                      <p id="gate-notice" class="login-notice" hidden></p>
+
+                      <button type="submit" id="gate-login-btn" class="btn btn-primary login-submit-btn">
+                        로그인
+                      </button>
+                    </form>
+
+                    <a href="/" class="login-back-link">홈으로 돌아가기</a>
+                  </div>
+                </div>
               </div>
+            </div>
 
-              <div class="login-field">
-                <label for="login-pw" class="login-label">비밀번호</label>
-                <input
-                  id="login-pw"
-                  class="login-input"
-                  type="password"
-                  placeholder="비밀번호를 입력하세요"
-                  autocomplete="current-password"
-                  required
-                />
-              </div>
-
-              <p id="gate-notice" class="login-notice" hidden></p>
-
-              <button type="submit" id="gate-login-btn" class="btn btn-primary login-submit-btn">
-                로그인
-              </button>
-            </form>
-
-            <a href="/" class="login-back-link">홈으로 돌아가기</a>
+            <footer class="home-os-dock" aria-hidden="true">
+              <span class="home-dock-item is-decor">
+                <img src="/assets/home/dock-butterfly-pink.png" alt="" decoding="async" draggable="false" />
+              </span>
+              <span class="home-dock-item is-decor">
+                <img src="/assets/home/dock-butterfly-blue.png" alt="" decoding="async" draggable="false" />
+              </span>
+              <span class="home-dock-item is-decor">
+                <img src="/assets/home/dock-butterfly-yellow.png" alt="" decoding="async" draggable="false" />
+              </span>
+            </footer>
           </div>
         </section>
 
@@ -168,7 +231,7 @@
                   <label for="f-ig-kind">게시 위치 *</label>
                   <select id="f-ig-kind" class="select">
                     <option value="feed">피드 게시물 (n×3 격자)</option>
-                    <option value="reels">릴스 (YouTube Shorts / 영상)</option>
+                    <option value="reels">릴스 (영상 직접 업로드)</option>
                     <option value="channel">🦋 채널 (채팅형 로그)</option>
                     <option value="highlight-2026">2026 하이라이트 스토리</option>
                     <option value="highlight-2025">2025 하이라이트 스토리</option>
@@ -182,13 +245,6 @@
                       type="text"
                       placeholder="새 하이라이트 이름을 입력하세요 (예: 2026-2, Japan)"
                     />
-                  </div>
-
-                  <div id="ig-highlight-limit-alert" class="ig-highlight-limit-alert" hidden role="alert">
-                    <p id="ig-highlight-limit-text" class="ig-highlight-limit-text"></p>
-                    <button type="button" id="ig-create-new-highlight-btn" class="btn btn-primary btn-sm">
-                      + 새 하이라이트 만들기
-                    </button>
                   </div>
                 </div>
 
@@ -228,11 +284,23 @@
                 </div>
 
                 <div class="field" data-field="photo-album" hidden>
-                  <label for="f-photo-album">앨범 선택 *</label>
-                  <select id="f-photo-album" class="select">
-                    <option value="Selfie">Selfie</option>
-                    <option value="Portrait">Portrait</option>
-                  </select>
+                  <label for="f-photo-album">카테고리 선택 *</label>
+                  <div class="photo-album-inline-row">
+                    <select id="f-photo-album" class="select">
+                      <option value="Selfie">Selfie</option>
+                      <option value="Portrait">Portrait</option>
+                    </select>
+                    <button type="button" id="photo-album-delete-btn" class="btn btn-danger btn-sm">삭제</button>
+                  </div>
+                  <div class="photo-album-inline-row">
+                    <input
+                      id="f-photo-album-new"
+                      class="input"
+                      type="text"
+                      placeholder="새 카테고리 이름 입력 (예: Daily, Film)"
+                    />
+                    <button type="button" id="photo-album-add-btn" class="btn btn-sm">+ 추가</button>
+                  </div>
                 </div>
 
                 <div class="field" data-field="video-section" hidden>
@@ -240,7 +308,6 @@
                   <select id="f-video-section" class="select">
                     <option value="lives">lives</option>
                     <option value="mv">mv</option>
-                    <option value="etc">etc</option>
                   </select>
                 </div>
 
@@ -482,6 +549,14 @@
                 <h2 class="panel-title">등록된 항목 (<span id="list-count">0</span>)</h2>
                 <button type="button" id="refresh-btn" class="btn btn-sm">새로고침</button>
               </div>
+              <div id="manage-channel-tabs" class="manage-channel-tabs" role="tablist" aria-label="채널별 글 필터">
+                <button type="button" class="manage-channel-tab active" data-manage-channel="photos" role="tab" aria-selected="true">photos</button>
+                <button type="button" class="manage-channel-tab" data-manage-channel="rednote" role="tab" aria-selected="false">rednote</button>
+                <button type="button" class="manage-channel-tab" data-manage-channel="instagram" role="tab" aria-selected="false">instagram</button>
+                <button type="button" class="manage-channel-tab" data-manage-channel="setlog" role="tab" aria-selected="false">setlog</button>
+                <button type="button" class="manage-channel-tab" data-manage-channel="musics" role="tab" aria-selected="false">music</button>
+                <button type="button" class="manage-channel-tab" data-manage-channel="videos" role="tab" aria-selected="false">video</button>
+              </div>
               <div id="admin-list" class="admin-list">
                 <p class="field-hint">항목을 불러오는 중입니다...</p>
               </div>
@@ -497,59 +572,6 @@
           </div>
         </div>
       </main>
-
-      <nav id="admin-tabbar" class="wa-tabbar" aria-label="메인 메뉴">
-        <a href="/" class="tab-btn">
-          <span class="tab-icon-pill" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 10.5 12 3l9 7.5" />
-              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
-            </svg>
-          </span>
-          <span class="tab-label">Home</span>
-        </a>
-
-        <a href="/?route=/sns" class="tab-btn">
-          <span class="tab-icon-pill" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
-            </svg>
-          </span>
-          <span class="tab-label">Sns</span>
-        </a>
-
-        <a href="/?route=/photos" class="tab-btn">
-          <span class="tab-icon-pill" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-          </span>
-          <span class="tab-label">Photos</span>
-        </a>
-
-        <a href="/?route=/videos" class="tab-btn">
-          <span class="tab-icon-pill" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="5" width="15" height="14" rx="2" />
-              <path d="m17 10 5-3v10l-5-3Z" />
-            </svg>
-          </span>
-          <span class="tab-label">Videos</span>
-        </a>
-
-        <a href="/?route=/musics" class="tab-btn">
-          <span class="tab-icon-pill" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 18V5l12-2v13" />
-              <circle cx="6" cy="18" r="3" />
-              <circle cx="18" cy="16" r="3" />
-            </svg>
-          </span>
-          <span class="tab-label">Musics</span>
-        </a>
-      </nav>
     </div>
 
 <!-- 가사 입력 & 줄별 타임스탬프 모달 -->

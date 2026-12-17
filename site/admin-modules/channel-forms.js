@@ -6,11 +6,89 @@ import {
   isSafeHttpUrl,
   isSystemDoc,
   normalizeMediaItems,
+  slugifyMenuId,
 } from "../shared.js";
 import { renderAllMediaPreviews, syncLegacyMediaArrays } from "./media-uploader.js";
 import { renderLyricsBuilder, updateLyricsSyncSummary } from "./lyrics-modal.js";
 
-export const HIGHLIGHT_MAX_SLIDES = 20;
+export const HIGHLIGHT_MAX_SLIDES = Infinity;
+
+export const MANAGE_CHANNEL_TABS = [
+  { id: "photos", label: "photos" },
+  { id: "rednote", label: "rednote" },
+  { id: "instagram", label: "instagram" },
+  { id: "setlog", label: "setlog" },
+  { id: "musics", label: "music" },
+  { id: "videos", label: "video" },
+];
+
+export function getManageChannelTabs(menus) {
+  const tabs = MANAGE_CHANNEL_TABS.map((t) => ({ ...t }));
+  const builtInIds = new Set(["home", "sns", "photos", "videos", "musics"]);
+  const existing = new Set(tabs.map((t) => t.id));
+  for (const t of menus?.tabs || []) {
+    if (!t?.id || builtInIds.has(t.id) || existing.has(t.id)) continue;
+    existing.add(t.id);
+    tabs.push({ id: t.id, label: t.label || t.id });
+  }
+  return tabs;
+}
+
+export function addPhotoCategoryToMenus(menus, rawLabel) {
+  const label = String(rawLabel || "").trim();
+  if (!label) {
+    return { ok: false, reason: "empty" };
+  }
+  const currentSubs = Array.isArray(menus?.submenus?.photos)
+    ? menus.submenus.photos.map((s) => ({ ...s }))
+    : [];
+  const existing = currentSubs.find(
+    (s) => String(s.label || "").trim().toLowerCase() === label.toLowerCase()
+  );
+  if (existing) {
+    return { ok: false, reason: "duplicate", existing };
+  }
+  let id = slugifyMenuId(label, "album");
+  while (currentSubs.some((s) => String(s.id || "").toLowerCase() === id.toLowerCase())) {
+    id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+  }
+  const entry = { id, label, hideTitle: true };
+  const nextMenus = {
+    ...(menus || {}),
+    submenus: {
+      ...(menus?.submenus || {}),
+      photos: [...currentSubs, entry],
+    },
+  };
+  return { ok: true, entry, menus: nextMenus };
+}
+
+export function removePhotoCategoryFromMenus(menus, labelOrId) {
+  const target = String(labelOrId || "").trim().toLowerCase();
+  if (!target) {
+    return { ok: false, reason: "empty" };
+  }
+  const currentSubs = Array.isArray(menus?.submenus?.photos)
+    ? menus.submenus.photos.map((s) => ({ ...s }))
+    : [];
+  const idx = currentSubs.findIndex(
+    (s) =>
+      String(s.label || "").trim().toLowerCase() === target ||
+      String(s.id || "").trim().toLowerCase() === target
+  );
+  if (idx === -1) {
+    return { ok: false, reason: "not_found" };
+  }
+  const [removed] = currentSubs.splice(idx, 1);
+  const nextMenus = {
+    ...(menus || {}),
+    submenus: {
+      ...(menus?.submenus || {}),
+      photos: currentSubs,
+    },
+  };
+  return { ok: true, removed, menus: nextMenus };
+}
 
 export const CHANNEL_META = {
   instagram: {
@@ -97,7 +175,7 @@ export function countHighlightSlides(docOrData) {
 }
 
 /**
- * DB에서 Instagram 하이라이트별 사진/영상 슬라이드 개수를 조회해 드롭다운과 20개 제한 상태 갱신
+ * DB에서 Instagram 하이라이트별 사진/영상 슬라이드 개수를 조회해 드롭다운 갱신 (개수 제한 없음)
  */
 export async function refreshInstagramHighlightStats(ctx) {
   const { state, els } = ctx;
@@ -122,7 +200,7 @@ export async function refreshInstagramHighlightStats(ctx) {
         }
         cursor = page.nextCursor || undefined;
         guard += 1;
-      } while (cursor && guard < 15);
+      } while (cursor && guard < 100);
 
       for (const doc of docs) {
         const d = doc.data || {};
@@ -156,14 +234,13 @@ export function rebuildIgKindOptions(state, els) {
     .map((key) => {
       const label = key.replace(/^highlight-/, "");
       const count = counts.get(key) || 0;
-      const fullMark = count >= HIGHLIGHT_MAX_SLIDES ? " · 가득 참" : "";
-      return `<option value="${escapeHtml(key)}">${escapeHtml(label)} 하이라이트 (${count}/${HIGHLIGHT_MAX_SLIDES}장${fullMark})</option>`;
+      return `<option value="${escapeHtml(key)}">${escapeHtml(label)} 하이라이트 (${count}장)</option>`;
     })
     .join("");
 
   els.igKind.innerHTML = `
     <option value="feed">피드 게시물 (n×3 격자)</option>
-    <option value="reels">릴스 (YouTube Shorts / 영상)</option>
+    <option value="reels">릴스 (영상 직접 업로드)</option>
     <option value="channel">🦋 채널 (채팅형 로그)</option>
     ${highlightOptions}
     <option value="highlight-__new__">+ 새 하이라이트 만들기</option>
@@ -199,7 +276,7 @@ export function getHighlightLimitCheck(state, els) {
   if (igKind === "highlight-__new__") {
     const label = (els.igNewHighlight?.value || "").trim() || "새 하이라이트";
     return {
-      exceeded: adding > HIGHLIGHT_MAX_SLIDES,
+      exceeded: false,
       current: 0,
       adding,
       total: adding,
@@ -208,9 +285,8 @@ export function getHighlightLimitCheck(state, els) {
   }
   const current = state.highlightCounts?.get(igKind) || 0;
   const total = current + adding;
-  const exceeded = current >= HIGHLIGHT_MAX_SLIDES || total > HIGHLIGHT_MAX_SLIDES;
   return {
-    exceeded,
+    exceeded: false,
     current,
     adding,
     total,
@@ -227,17 +303,7 @@ export function updateHighlightLimitUI(ctx) {
       state.selectedChannel !== "instagram" || igKind !== "highlight-__new__";
   }
 
-  if (!els.igHighlightLimitAlert) return;
-  const check = getHighlightLimitCheck(state, els);
-  if (check.exceeded) {
-    els.igHighlightLimitAlert.hidden = false;
-    if (els.igHighlightLimitText) {
-      els.igHighlightLimitText.textContent =
-        check.current >= HIGHLIGHT_MAX_SLIDES
-          ? `"${check.label}" 하이라이트는 이미 사진·영상 ${HIGHLIGHT_MAX_SLIDES}장이 등록되어 더 이상 추가할 수 없습니다. 새 하이라이트를 만들어 주세요.`
-          : `"${check.label}" 하이라이트에 현재 ${check.current}장이 등록되어 있어 ${check.adding}장을 추가하면 최대 ${HIGHLIGHT_MAX_SLIDES}장을 초과합니다 (${check.total}/${HIGHLIGHT_MAX_SLIDES}장). 새 하이라이트를 만들어 주세요.`;
-    }
-  } else {
+  if (els.igHighlightLimitAlert) {
     els.igHighlightLimitAlert.hidden = true;
   }
 }
@@ -324,10 +390,23 @@ export function syncFormForChannel(ctx) {
     const isChannel = igKind === "channel";
 
     if (isReels) {
-      showFields(els, ["ig-kind", "youtube-url", "ig-music", "desc", "tags"]);
-      els.lVideoUrl.textContent = "YouTube 릴스 / Shorts 링크 *";
-      els.hVideoUrl.textContent =
-        "YouTube Shorts 또는 영상 링크를 넣으면 ID와 썸네일을 자동으로 추출합니다.";
+      showFields(els, ["ig-kind", "video-upload", "image-upload", "ig-music", "desc", "tags"]);
+      els.lVideoUpload.textContent = "릴스 영상 파일 업로드 *";
+      if (els.videoUploadStatus) {
+        els.videoUploadStatus.textContent = "MP4, MOV, WebM 영상 파일 업로드";
+      }
+      if (els.fileInput) {
+        els.fileInput.accept = "image/*";
+        els.fileInput.multiple = false;
+      }
+      if (els.dropzoneTitle) {
+        els.dropzoneTitle.textContent = "클릭하거나 썸네일 사진을 여기로 끌어다 놓으세요";
+      }
+      els.lImageUpload.textContent =
+        "릴스 썸네일 사진 (선택 · 미선택 시 영상 첫 장면 자동 적용)";
+      if (els.uploadStatus) {
+        els.uploadStatus.textContent = "원하는 썸네일 이미지 1장 업로드 (선택사항)";
+      }
       els.lDesc.textContent = "릴스 캡션 (선택)";
       els.desc.placeholder = "예: 비하인드 릴스 🦋";
       els.lTags.textContent = "해시태그 (쉼표로 구분)";
@@ -442,12 +521,16 @@ export function syncFormForChannel(ctx) {
   if (ch === "photos") {
     showFields(els, ["photo-album", "image-upload"]);
     if (els.fileInput) {
-      els.fileInput.accept = "image/*";
+      els.fileInput.accept = "image/*,video/*";
       els.fileInput.multiple = true;
     }
+    if (els.dropzoneTitle) {
+      els.dropzoneTitle.textContent = "클릭하거나 사진·영상을 함께 끌어다 놓으세요";
+    }
     els.lImageUpload.textContent =
-      "앨범에 올릴 사진 파일 * (여러 장 업로드 후 ◀/▶ 버튼으로 지정한 순서대로 저장됩니다)";
-    els.uploadStatus.textContent = "JPG, PNG, WebP, GIF 여러 장 첨부 가능";
+      "앨범에 올릴 사진 / 영상 파일 * (◀/▶ 버튼으로 지정한 순서대로 저장됩니다)";
+    els.uploadStatus.textContent =
+      "사진(JPG, PNG, WebP, GIF) 및 영상(MP4, MOV, WebM) 여러 개 첨부 가능";
     return;
   }
 
@@ -503,13 +586,13 @@ export function syncFormForChannel(ctx) {
   els.tags.placeholder = "예: daily, memo";
 }
 
-export async function fillFormForEdit(ctx, doc) {
+export async function fillFormForEdit(ctx, doc, { recordHistory = true } = {}) {
   const { state, els } = ctx;
   const d = doc.data || {};
   const ch = inferChannelFromDoc(state, doc);
   state.editingId = doc.id;
   state.selectedChannel = ch;
-  ctx.setAdminMode("write");
+  ctx.setAdminMode("write", { recordHistory: false });
   els.form.reset();
 
   els.title.value = d.title || "";
@@ -546,20 +629,28 @@ export async function fillFormForEdit(ctx, doc) {
         els.setlogAvatar.checked = d.setlogShowAvatar !== false;
       }
     }
-    if (kind === "reels" && d.videoUrl) {
-      els.videoUrl.value = d.videoUrl;
-      const ytId = extractYouTubeId(d.videoUrl);
-      if (ytId) {
-        state.ytMeta = {
-          id: ytId,
-          title: d.title || "",
-          author: d.sourceName || "YouTube",
-          thumb: d.coverUrl || getYouTubeThumbnail(ytId),
+    if (kind === "reels") {
+      if (d.videoUrl) {
+        state.uploadedVideo = {
+          url: d.videoUrl,
+          name: d.videoFileName || "등록된 릴스 영상",
+          posterUrl: d.thumbUrl || d.coverUrl || "",
         };
-        els.ytAutoPreview.hidden = false;
-        els.ytAutoThumbImg.src = state.ytMeta.thumb;
-        els.ytAutoTitle.textContent = state.ytMeta.title || `YouTube (${ytId})`;
-        els.ytAutoSub.textContent = state.ytMeta.author;
+      }
+      const customThumb = isSafeHttpUrl(d.customThumbUrl)
+        ? d.customThumbUrl
+        : Array.isArray(d.images) && isSafeHttpUrl(d.images[0])
+          ? d.images[0]
+          : "";
+      if (customThumb && customThumb !== d.autoPosterUrl) {
+        state.mediaItems = [
+          {
+            type: "image",
+            url: customThumb,
+            thumbUrl: isSafeHttpUrl(d.thumbUrl) ? d.thumbUrl : customThumb,
+            name: "등록된 썸네일",
+          },
+        ];
       }
     } else if (kind === "channel" && d.videoUrl) {
       state.uploadedVideo = {
@@ -611,10 +702,13 @@ export async function fillFormForEdit(ctx, doc) {
     state.mediaItems = normalizeMediaItems(d);
   } else if (ch === "photos") {
     const photoSubs = state.menus?.submenus?.photos || [];
+    const targetCat = String(d.category || "").trim().toLowerCase();
     const matched = photoSubs.find(
-      (s) => s.label.toLowerCase() === String(d.category || "").toLowerCase()
+      (s) =>
+        s.label.toLowerCase() === targetCat ||
+        s.id.toLowerCase() === targetCat
     );
-    els.photoAlbum.value = matched ? matched.label : photoSubs[0]?.label || "Selfie";
+    els.photoAlbum.value = matched ? matched.label : photoSubs[0]?.label || "";
     state.mediaItems = normalizeMediaItems(d);
   } else if (ch === "musics") {
     if (d.audioUrl) {
@@ -647,6 +741,13 @@ export async function fillFormForEdit(ctx, doc) {
   renderAllMediaPreviews(ctx);
   els.resetFormBtn.hidden = false;
   syncFormForChannel(ctx);
+  if (recordHistory) {
+    ctx.pushAdminNav?.({
+      mode: "write",
+      selectedChannel: ch,
+      editingId: doc.id,
+    });
+  }
   ctx.scrollAdminToTop();
 }
 
@@ -705,39 +806,48 @@ export async function buildPayloadForChannel(ctx) {
   if (ch === "instagram") {
     let igKind = els.igKind.value || "feed";
 
-    // 1) Instagram Reels (YouTube 연동)
+    // 1) Instagram Reels (영상 직접 업로드 + 선택 커스텀 썸네일)
     if (igKind === "reels") {
-      const ytId = extractYouTubeId(youtubeUrl);
-      if (!youtubeUrl || !ytId) {
-        alert("올바른 YouTube 릴스 / Shorts 링크를 입력해 주세요.");
-        els.videoUrl?.focus();
+      if (!uploadedVideoUrl) {
+        alert("릴스에 올릴 영상 파일을 업로드해 주세요.");
         return null;
       }
-      let meta = state.ytMeta && state.ytMeta.id === ytId ? state.ytMeta : null;
-      if (!meta) {
-        meta = await fetchYouTubeMeta(ctx, youtubeUrl);
-      }
-      const thumb = meta?.thumb || getYouTubeThumbnail(ytId);
+      const customThumbMedia = (state.mediaItems || []).find(
+        (m) => m && m.type === "image" && isSafeHttpUrl(m.url)
+      );
+      const customThumbCover = customThumbMedia?.url || "";
+      const customThumbSmall =
+        (customThumbMedia && isSafeHttpUrl(customThumbMedia.thumbUrl)
+          ? customThumbMedia.thumbUrl
+          : "") || customThumbCover;
+      const autoPoster =
+        (isSafeHttpUrl(state.uploadedVideo?.posterUrl) ? state.uploadedVideo.posterUrl : "") ||
+        (isSafeHttpUrl(state.uploadedThumbs?.[0]) ? state.uploadedThumbs[0] : "");
+      const finalCover = customThumbCover || autoPoster;
+      const finalThumb = customThumbSmall || autoPoster;
       return {
         channel: "instagram",
         igKind: "reels",
-        title: desc ? desc.slice(0, 60) : meta?.title || `Instagram Reel ${date}`,
+        title: desc ? desc.slice(0, 60) : `Instagram Reel ${date}`,
         date,
         mediaType: "video",
         category: "Instagram",
         aspect: "vertical",
-        youtubeId: ytId,
+        youtubeId: "",
         musicArtist,
         musicTitle,
         tags,
         description: desc,
-        images: [],
-        coverUrl: thumb,
-        thumbUrl: thumb,
-        thumbs: [thumb],
-        videoUrl: youtubeUrl,
+        images: finalCover ? [finalCover] : [],
+        coverUrl: finalCover,
+        thumbUrl: finalThumb,
+        thumbs: finalThumb ? [finalThumb] : [],
+        customThumbUrl: customThumbCover,
+        autoPosterUrl: autoPoster,
+        videoUrl: uploadedVideoUrl,
+        videoFileName: state.uploadedVideo?.name || "",
         sourceName: "yena",
-        sourceUrl: youtubeUrl,
+        sourceUrl: "",
       };
     }
 
@@ -825,7 +935,7 @@ export async function buildPayloadForChannel(ctx) {
       };
     }
 
-    // 3) Instagram 하이라이트 (사진 + 영상 지원, 20개 제한)
+    // 3) Instagram 하이라이트 (사진 + 영상 지원, 개수 제한 없음)
     if (igKind.startsWith("highlight-")) {
       if (igKind === "highlight-__new__") {
         const newName = (els.igNewHighlight?.value || "").trim();
@@ -840,18 +950,6 @@ export async function buildPayloadForChannel(ctx) {
       const serialized = serializeMediaItems(state.mediaItems);
       if (serialized.mediaItems.length === 0) {
         alert("하이라이트에 올릴 사진 또는 영상 파일을 업로드해 주세요.");
-        return null;
-      }
-
-      // 20개 제한 검증
-      const currentCount = state.highlightCounts?.get(igKind) || 0;
-      const addingCount = serialized.mediaItems.length;
-      if (currentCount >= HIGHLIGHT_MAX_SLIDES || currentCount + addingCount > HIGHLIGHT_MAX_SLIDES) {
-        updateHighlightLimitUI(ctx);
-        const label = igKind.replace(/^highlight-/, "");
-        alert(
-          `"${label}" 하이라이트는 사진·영상 기준 최대 ${HIGHLIGHT_MAX_SLIDES}장까지만 등록할 수 있습니다. (현재 ${currentCount}장 + 추가 ${addingCount}장)\n"+ 새 하이라이트 만들기"를 선택해 새 카테고리를 생성해 주세요.`
-        );
         return null;
       }
 
@@ -1052,52 +1150,79 @@ export async function buildPayloadForChannel(ctx) {
   }
 
   if (ch === "photos") {
-    const photoItems = (state.mediaItems || []).filter(
-      (m) => m.type === "image" && isSafeHttpUrl(m.url)
+    const albumItems = (state.mediaItems || []).filter(
+      (m) => (m.type === "image" || m.type === "video") && isSafeHttpUrl(m.url)
     );
-    if (photoItems.length === 0) {
-      alert("앨범에 올릴 사진 파일을 1장 이상 업로드해 주세요.");
+    if (albumItems.length === 0) {
+      alert("앨범에 올릴 사진 또는 영상 파일을 1개 이상 업로드해 주세요.");
       return null;
     }
-    const album = els.photoAlbum.value;
-    if (state.editingId) {
-      const first = photoItems[0];
+    const album = String(els.photoAlbum?.value || "").trim();
+    if (!album) {
+      alert("카테고리를 선택하거나 새 카테고리를 추가해 주세요.");
+      els.photoAlbumNew?.focus?.();
+      return null;
+    }
+    const toPhotoPayload = (item, extra = {}) => {
+      if (item.type === "video") {
+        const poster = isSafeHttpUrl(item.thumbUrl) ? item.thumbUrl : "";
+        const dur = Number.isFinite(Number(item.durationSec)) ? Number(item.durationSec) : 0;
+        return {
+          channel: "photos",
+          title: "Video",
+          date,
+          ...extra,
+          mediaType: "video",
+          category: album,
+          tags: [album],
+          description: "",
+          mediaItems: [
+            {
+              type: "video",
+              url: item.url,
+              thumbUrl: poster,
+              name: item.name || "",
+              durationSec: dur,
+            },
+          ],
+          images: poster ? [poster] : [],
+          coverUrl: poster,
+          thumbUrl: poster,
+          thumbs: poster ? [poster] : [],
+          videoUrl: item.url,
+          videoFileName: item.name || "",
+          durationSec: dur,
+          sourceName: album,
+          sourceUrl: "",
+        };
+      }
       return {
         channel: "photos",
         title: "Photo",
         date,
+        ...extra,
         mediaType: "photo",
         category: album,
         tags: [album],
         description: "",
-        images: [first.url],
-        coverUrl: first.url,
-        thumbUrl: first.thumbUrl || first.url,
+        images: [item.url],
+        coverUrl: item.url,
+        thumbUrl: item.thumbUrl || item.url,
         videoUrl: "",
         sourceName: album,
         sourceUrl: "",
       };
+    };
+
+    if (state.editingId) {
+      return toPhotoPayload(albumItems[0]);
     }
 
     // 사용자가 ◀ / ▶ 버튼으로 지정한 순서를 앨범 목록에 그대로 반영하기 위해 order + batchCreatedAt 부여
     const batchTs = Date.now();
-    return photoItems.map((item, idx) => ({
-      channel: "photos",
-      title: "Photo",
-      date,
-      order: idx,
-      batchCreatedAt: batchTs,
-      mediaType: "photo",
-      category: album,
-      tags: [album],
-      description: "",
-      images: [item.url],
-      coverUrl: item.url,
-      thumbUrl: item.thumbUrl || item.url,
-      videoUrl: "",
-      sourceName: album,
-      sourceUrl: "",
-    }));
+    return albumItems.map((item, idx) =>
+      toPhotoPayload(item, { order: idx, batchCreatedAt: batchTs })
+    );
   }
 
   if (ch === "videos") {

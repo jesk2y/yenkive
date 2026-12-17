@@ -20,6 +20,11 @@ import {
   resolveCoverImage,
 } from "./shared.js";
 import {
+  handleHomeInteraction,
+  renderHomeView,
+  stopHomeCalendarAutoRefresh,
+} from "./modules/home.js";
+import {
   bindInstagramEvents,
   closeReelViewer,
   closeStoryHighlight,
@@ -67,7 +72,13 @@ import {
   getMusicTracks,
   handleMusicsInteraction,
   renderMusicsView,
+  stopMusicPlayer,
 } from "./modules/musics.js";
+import {
+  VIEW_BG_ASSETS,
+  createPageLoaderController,
+} from "./modules/page-loader.js";
+import { createVideoWakeLockController } from "./modules/wake-lock.js";
 
 const PROFILE_AVATAR =
   SITE_CONFIG.profile?.photoUrl ||
@@ -99,6 +110,7 @@ const state = {
   albumSort: "desc",
   videoSort: "desc",
   selectedSnsPlatform: null,
+  enteredSnsFromHome: false,
   igSubTab: "feed", // "feed" | "reels"
   igChannelOpen: false,
   selectedIgPostId: null,
@@ -144,6 +156,7 @@ const els = {
   videosYearBar: document.getElementById("videos-year-bar"),
   navProgress: document.getElementById("nav-progress"),
   navLoader: document.getElementById("nav-loader"),
+  pageLoadingOverlay: document.getElementById("page-loading-overlay"),
   activeTagBar: document.getElementById("active-tag-bar"),
   activeTagBtn: document.getElementById("active-tag-btn"),
   grid: document.getElementById("archive-grid"),
@@ -165,10 +178,8 @@ const els = {
   modalClose: document.getElementById("modal-close"),
   lightbox: document.getElementById("photo-lightbox"),
   lightboxClose: document.getElementById("lightbox-close"),
-  lightboxTitle: document.getElementById("lightbox-title"),
-  lightboxSub: document.getElementById("lightbox-sub"),
-  lightboxCounter: document.getElementById("lightbox-counter"),
   lightboxImg: document.getElementById("lightbox-img"),
+  lightboxVideo: document.getElementById("lightbox-video"),
   lightboxPrev: document.getElementById("lightbox-prev"),
   lightboxNext: document.getElementById("lightbox-next"),
   storyModal: document.getElementById("story-modal"),
@@ -179,12 +190,11 @@ const els = {
   storyMusic: document.getElementById("story-music"),
   storyMuteBtn: document.getElementById("story-mute-btn"),
   storyClose: document.getElementById("story-close"),
+  storyStage: document.getElementById("story-stage"),
   storyImg: document.getElementById("story-img"),
   storyVideo: document.getElementById("story-video"),
   storyPrev: document.getElementById("story-prev"),
   storyNext: document.getElementById("story-next"),
-  storyPrevBtn: document.getElementById("story-prev-btn"),
-  storyNextBtn: document.getElementById("story-next-btn"),
   storyCaption: document.getElementById("story-caption"),
   reelsModal: document.getElementById("reels-modal"),
   reelsClose: document.getElementById("reels-close"),
@@ -361,7 +371,7 @@ async function fetchChannelData(channelKey, { loadAll = false } = {}) {
 
       if (loadAll) {
         let guard = 0;
-        while (entry.hasMore && guard < 20) {
+        while (entry.hasMore && guard < 100) {
           const page = await collection.list({
             size: CHANNEL_FETCH_SIZE,
             after: entry.nextCursor,
@@ -519,7 +529,7 @@ function getActiveSubmenuHeader() {
       return { titleHtml: "Posts", showSort: false };
     }
     if (state.selectedSnsPlatform === "instagram" && state.igChannelOpen) {
-      return { titleHtml: "🦋", showSort: false };
+      return { titleHtml: "", showSort: false };
     }
     if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
       return { titleHtml: "Rednote", showSort: false };
@@ -536,7 +546,7 @@ function getActiveSubmenuHeader() {
 }
 
 function buildCurrentRoutePath() {
-  if (state.activeTab === "home") return "/";
+  if (state.activeTab === "home") return "/home";
   if (state.activeTab === "sns") {
     if (!state.selectedSnsPlatform) return "/sns";
     if (state.selectedSnsPlatform === "instagram") {
@@ -607,26 +617,117 @@ function syncUrlPath(mode = "push") {
   }
 }
 
+const SORT_ARROW_DESC_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m18 13-6 6-6-6"/></svg>`;
+const SORT_ARROW_ASC_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>`;
+
+function renderSortButton(direction) {
+  if (!els.albumSortBtn) return;
+  const isDesc = direction !== "asc";
+  els.albumSortBtn.hidden = false;
+  els.albumSortBtn.innerHTML = isDesc ? SORT_ARROW_DESC_SVG : SORT_ARROW_ASC_SVG;
+  els.albumSortBtn.setAttribute(
+    "aria-label",
+    isDesc ? "최신순 (오래된순으로 전환)" : "오래된순 (최신순으로 전환)"
+  );
+  els.albumSortBtn.title = isDesc ? "최신순" : "오래된순";
+}
+
+const MOBILE_CHROME_MEDIA_QUERY = "(pointer: coarse)";
+
+const MOBILE_CHROME_COLORS = {
+  brandTopBar: "#145ea8",
+  lightBottom: "#ffffff",
+  darkBottom: "#0f0f12",
+  desktopOuter: "#000000",
+};
+
+function isTouchMobileDevice() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(MOBILE_CHROME_MEDIA_QUERY).matches
+  );
+}
+
+function syncMobileThemeChrome({ isHomeScreen = false, isDarkTab = false, isIgChannel = false } = {}) {
+  const themeColor = MOBILE_CHROME_COLORS.brandTopBar;
+
+  let themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (!themeMeta && document.head) {
+    themeMeta = document.createElement("meta");
+    themeMeta.setAttribute("name", "theme-color");
+    document.head.appendChild(themeMeta);
+  }
+  if (themeMeta && themeMeta.getAttribute("content") !== themeColor) {
+    themeMeta.setAttribute("content", themeColor);
+  }
+
+  const bottomBg =
+    isDarkTab || isIgChannel
+      ? MOBILE_CHROME_COLORS.darkBottom
+      : MOBILE_CHROME_COLORS.lightBottom;
+  const outerBg = !isTouchMobileDevice()
+    ? MOBILE_CHROME_COLORS.desktopOuter
+    : isHomeScreen
+      ? MOBILE_CHROME_COLORS.brandTopBar
+      : bottomBg;
+
+  document.documentElement.style.setProperty("--outer-bg", outerBg);
+  document.documentElement.style.setProperty("--bottom-chrome-bg", bottomBg);
+  document.documentElement.style.backgroundColor = outerBg;
+  document.documentElement.style.backgroundImage = "";
+  if (document.body) {
+    document.body.style.backgroundColor = outerBg;
+    document.body.style.backgroundImage = "";
+  }
+}
+
 function updateAppBar() {
+  const isHomeScreen = state.activeTab === "home" && !state.tag;
+  const isIgChannel =
+    state.activeTab === "sns" &&
+    state.selectedSnsPlatform === "instagram" &&
+    Boolean(state.igChannelOpen) &&
+    !state.selectedIgPostId &&
+    !state.selectedIgReelId;
+  document.body.classList.toggle("is-home-screen", isHomeScreen);
+  document.body.classList.toggle("is-ig-channel", isIgChannel);
+  if (!isHomeScreen) {
+    stopHomeCalendarAutoRefresh();
+  }
+  if (state.activeTab !== "musics" && (state.currentMusicId || state.musicPlaying)) {
+    stopMusicPlayer(ctx);
+  }
+
   const activeTabObj = (state.menus?.tabs || []).find((t) => t.id === state.activeTab);
-  const isDarkTab = activeTabObj
-    ? activeTabObj.theme === "dark"
-    : state.activeTab === "videos" || state.activeTab === "musics";
+  const isDarkTab =
+    !isHomeScreen &&
+    (activeTabObj
+      ? activeTabObj.theme === "dark"
+      : state.activeTab === "videos" || state.activeTab === "musics");
   document.body.classList.toggle("is-dark-theme", isDarkTab);
+
+  syncMobileThemeChrome({ isHomeScreen, isDarkTab, isIgChannel });
+  videoWakeLock.sync();
 
   if (state.activeTab === "home") {
     els.waAppbar.hidden = true;
+    els.waAppbar.classList.remove("has-bottom-divider");
     return;
   }
 
+  const showSnsDivider =
+    state.activeTab === "sns" &&
+    ["instagram", "rednote", "setlog"].includes(state.selectedSnsPlatform) &&
+    !isIgChannel;
   els.waAppbar.hidden = false;
   els.waAppbar.classList.add("has-center-title");
+  els.waAppbar.classList.toggle("has-bottom-divider", showSnsDivider);
 
   if (state.activeTab === "videos") {
-    els.navBackBtn.hidden = true;
+    els.navBackBtn.hidden = false;
     els.centerPageTitle.textContent = "Videos";
-    els.albumSortBtn.hidden = false;
-    els.albumSortBtn.textContent = state.videoSort === "desc" ? "Latest ↓" : "Oldest ↑";
+    renderSortButton(state.videoSort);
     return;
   }
 
@@ -635,56 +736,112 @@ function updateAppBar() {
     els.navBackBtn.hidden = false;
     els.centerPageTitle.innerHTML = submenu.titleHtml;
     if (submenu.showSort) {
-      els.albumSortBtn.hidden = false;
-      els.albumSortBtn.textContent = state.albumSort === "desc" ? "Latest ↓" : "Oldest ↑";
+      renderSortButton(state.albumSort);
     } else {
       els.albumSortBtn.hidden = true;
     }
     return;
   }
 
-  els.navBackBtn.hidden = true;
+  els.navBackBtn.hidden = false;
   els.albumSortBtn.hidden = true;
   els.centerPageTitle.textContent = activeTabObj?.label || state.activeTab;
 }
 
-function runWithTransition(onReady, delayMs = 200) {
+const pageLoader = createPageLoaderController({
+  overlayEl: els.pageLoadingOverlay,
+  getContainerEl: () => els.grid,
+  getViewportEl: () => els.waMain,
+});
+const videoWakeLock = createVideoWakeLockController();
+
+function getCurrentViewLoaderOptions() {
+  const isHomeScreen = state.activeTab === "home" && !state.tag;
+  if (isHomeScreen) {
+    return {
+      bgUrls: VIEW_BG_ASSETS.home,
+      fontSpecs: ['400 16px "DungGeunMo"'],
+    };
+  }
+  const isIgChannel =
+    state.activeTab === "sns" &&
+    state.selectedSnsPlatform === "instagram" &&
+    Boolean(state.igChannelOpen) &&
+    !state.selectedIgPostId &&
+    !state.selectedIgReelId;
+  if (isIgChannel) {
+    return {
+      bgUrls: VIEW_BG_ASSETS.igChannel,
+      fontSpecs: [],
+    };
+  }
+  return { bgUrls: [], fontSpecs: [] };
+}
+
+function isCurrentChannelDataReady() {
+  const chKey = resolveChannelKeyForCurrentView();
+  if (!chKey) return true;
+  return Boolean(state.channelCache.get(String(chKey).toLowerCase())?.loadedAll);
+}
+
+function runWithTransition(onReady, delayMs = 0) {
   if (state.navTimer) clearTimeout(state.navTimer);
   if (state.navProgressTimer) clearTimeout(state.navProgressTimer);
 
-  els.navProgress.classList.remove("loading", "done");
-  void els.navProgress.offsetWidth;
-  els.navProgress.classList.add("loading");
+  if (els.navProgress) {
+    els.navProgress.classList.remove("loading", "done");
+    void els.navProgress.offsetWidth;
+    els.navProgress.classList.add("loading");
+  }
 
-  els.grid.hidden = true;
-  els.infiniteSentinel.hidden = true;
-  els.emptyState.hidden = true;
-  els.activeTagBar.hidden = true;
-  els.navLoader.hidden = false;
-
-  state.navTimer = setTimeout(() => {
+  const executeReady = () => {
     state.navTimer = null;
-    els.navLoader.hidden = true;
+    if (els.navLoader) els.navLoader.hidden = true;
     els.grid.hidden = false;
 
     onReady();
 
-    els.grid.classList.remove("content-enter");
-    void els.grid.offsetWidth;
-    els.grid.classList.add("content-enter");
+    if (els.navProgress) {
+      els.navProgress.classList.remove("loading");
+      els.navProgress.classList.add("done");
+      state.navProgressTimer = setTimeout(() => {
+        els.navProgress.classList.remove("done");
+        state.navProgressTimer = null;
+      }, 180);
+    }
+  };
 
-    els.navProgress.classList.remove("loading");
-    els.navProgress.classList.add("done");
-    state.navProgressTimer = setTimeout(() => {
-      els.navProgress.classList.remove("done");
-      state.navProgressTimer = null;
-    }, 180);
-  }, delayMs);
+  if (delayMs > 0) {
+    state.navTimer = setTimeout(executeReady, Math.min(delayMs, 60));
+  } else {
+    executeReady();
+  }
 }
 
 function scrollMainToTop(behavior = "instant") {
   if (els.waMain) {
     els.waMain.scrollTo({ top: 0, behavior });
+  }
+}
+
+function isChatLogViewActive() {
+  return (
+    state.activeTab === "sns" &&
+    ((state.selectedSnsPlatform === "instagram" &&
+      Boolean(state.igChannelOpen) &&
+      !state.selectedIgPostId &&
+      !state.selectedIgReelId) ||
+      state.selectedSnsPlatform === "setlog")
+  );
+}
+
+function clearGridForExit() {
+  if (els.grid) {
+    els.grid.innerHTML = "";
+    els.grid.className = "chat-list";
+  }
+  if (els.emptyState) {
+    els.emptyState.hidden = true;
   }
 }
 
@@ -716,11 +873,12 @@ async function goBackFromSubmenu() {
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.igChannelOpen) {
     detachChatLogScroll();
+    clearGridForExit();
     state.igChannelOpen = false;
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 180);
+    runWithTransition(() => renderGrid(), 0);
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
@@ -733,41 +891,74 @@ async function goBackFromSubmenu() {
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform) {
-    detachChatLogScroll();
-    state.selectedSnsPlatform = null;
-    state.selectedIgPostId = null;
-    state.selectedIgReelId = null;
-    state.selectedRnPostId = null;
-    state.igSubTab = "feed";
-    state.igChannelOpen = false;
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    await ensureCurrentRouteDataLoaded();
-    runWithTransition(() => renderGrid(), 180);
+    state.enteredSnsFromHome = false;
+    await setActiveTab("home", { shouldScroll: true, withLoading: false });
+    return;
   }
+  if (state.activeTab !== "home") {
+    await setActiveTab("home", { shouldScroll: true, withLoading: false });
+  }
+}
+
+async function openHomeSnsApp(platform, { loadingMs = 300 } = {}) {
+  detachChatLogScroll();
+  closeReelViewer(ctx, { syncUrl: false });
+  state.activeTab = "sns";
+  state.selectedAlbumId = null;
+  state.selectedSnsPlatform = platform;
+  state.enteredSnsFromHome = true;
+  state.selectedIgPostId = null;
+  state.selectedIgReelId = null;
+  state.selectedRnPostId = null;
+  state.igSubTab = "feed";
+  state.igChannelOpen = false;
+  state.rnSlideIndex = 0;
+  state.customSubFilter = "all";
+  state.mediaType = "all";
+  state.category = "all";
+  state.tag = "";
+
+  updateAppBar();
+  renderVideosChrome(ctx);
+  syncUrlPath("push");
+  scrollMainToTop("instant");
+
+  const needsFetch = !isCurrentChannelDataReady();
+  if (needsFetch) {
+    pageLoader.show();
+    if (els.navLoader) els.navLoader.hidden = true;
+    els.emptyState.hidden = true;
+  }
+  await ensureCurrentRouteDataLoaded();
+  runWithTransition(() => renderGrid(), 0);
 }
 
 async function setActiveTab(
   tabKey,
-  { shouldScroll = false, withLoading = false, urlMode = "push" } = {}
+  { shouldScroll = false, withLoading = false, loadingMs = 120, urlMode = "push" } = {}
 ) {
   const validTabs = (state.menus?.tabs || []).map((t) => t.id);
   const tab = validTabs.includes(tabKey) ? tabKey : "home";
   const inSubmenu =
     (tab === "photos" && Boolean(state.selectedAlbumId)) ||
     (tab === "sns" && Boolean(state.selectedSnsPlatform));
-  const isSameLocation = state.activeTab === tab && !inSubmenu;
+  const isSameLocation = state.activeTab === tab && !inSubmenu && !state.tag;
   if (withLoading && isSameLocation) {
     if (shouldScroll) scrollMainToTop("smooth");
     return;
   }
 
+  const wasChatLog = isChatLogViewActive();
   detachChatLogScroll();
+  if (wasChatLog) {
+    clearGridForExit();
+  }
   closeReelViewer(ctx, { syncUrl: false });
   state.activeTab = tab;
+  state.tag = "";
   state.selectedAlbumId = null;
   state.selectedSnsPlatform = null;
+  state.enteredSnsFromHome = false;
   state.selectedIgPostId = null;
   state.selectedIgReelId = null;
   state.selectedRnPostId = null;
@@ -792,12 +983,20 @@ async function setActiveTab(
   if (shouldScroll) scrollMainToTop("instant");
 
   if (withLoading) {
-    els.navLoader.hidden = false;
-    els.grid.hidden = true;
-    els.emptyState.hidden = true;
+    const needsFetch = !isCurrentChannelDataReady();
+    if (needsFetch) {
+      pageLoader.show();
+      if (els.navLoader) els.navLoader.hidden = true;
+      els.emptyState.hidden = true;
+    }
     await ensureCurrentRouteDataLoaded();
-    runWithTransition(() => renderGrid(), 120);
+    runWithTransition(() => renderGrid(), 0);
   } else {
+    if (isCurrentChannelDataReady()) {
+      renderGrid();
+      return;
+    }
+    pageLoader.show();
     await ensureCurrentRouteDataLoaded();
     renderGrid();
   }
@@ -876,7 +1075,7 @@ function renderSnsMenu() {
         return `
           <article class="sns-menu-row" data-sns-platform="instagram" tabindex="0" role="button">
             <div class="sns-platform-badge ig" aria-hidden="true">
-              <img src="/assets/instagram-icon.jpg" alt="" />
+              <img src="/assets/instagram-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
             <div class="sns-menu-info">
               <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
@@ -890,7 +1089,7 @@ function renderSnsMenu() {
         return `
           <article class="sns-menu-row" data-sns-platform="setlog" tabindex="0" role="button">
             <div class="sns-platform-badge setlog" aria-hidden="true">
-              <img src="/assets/setlog-icon.jpg" alt="" />
+              <img src="/assets/setlog-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
             <div class="sns-menu-info">
               <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
@@ -904,7 +1103,7 @@ function renderSnsMenu() {
         return `
           <article class="sns-menu-row" data-sns-platform="rednote" tabindex="0" role="button">
             <div class="sns-platform-badge rednote" aria-hidden="true">
-              <img src="/assets/rednote-icon.jpg" alt="" />
+              <img src="/assets/rednote-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
             <div class="sns-menu-info">
               <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
@@ -1013,7 +1212,7 @@ function renderListItems(items, { append = false } = {}) {
 
       const avatarHtml = cover
         ? `
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" />
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" decoding="async" />
           ${isVideo ? `<span class="avatar-play-dot" aria-hidden="true">▶</span>` : ""}
         `
         : avatarIconSvg(d.mediaType);
@@ -1171,16 +1370,7 @@ function updateInfiniteSentinel(hasMore) {
   }
 }
 
-function renderGrid({ append = false } = {}) {
-  const nextKey = getCurrentViewKey();
-  if (!append || nextKey !== state.viewKey) {
-    state.viewKey = nextKey;
-    state.visibleCount = PAGE_SIZE;
-    state.renderedCount = 0;
-    state.userScrolled = false;
-    append = false;
-  }
-
+function renderActiveViewContent({ append = false } = {}) {
   if (state.activeTab === "photos") {
     renderPhotosView(ctx, { append });
     return;
@@ -1198,7 +1388,7 @@ function renderGrid({ append = false } = {}) {
     return;
   }
   if (state.activeTab === "home" && !state.tag) {
-    renderHomeProfile();
+    renderHomeView(ctx);
     return;
   }
   if (state.activeTab !== "home") {
@@ -1225,6 +1415,25 @@ function renderGrid({ append = false } = {}) {
 
   els.emptyState.hidden = true;
   renderListItems(items, { append });
+}
+
+function renderGrid({ append = false } = {}) {
+  const nextKey = getCurrentViewKey();
+  if (!append || nextKey !== state.viewKey) {
+    state.viewKey = nextKey;
+    state.visibleCount = PAGE_SIZE;
+    state.renderedCount = 0;
+    state.userScrolled = false;
+    append = false;
+  }
+
+  renderActiveViewContent({ append });
+
+  if (!append) {
+    els.grid.hidden = false;
+    if (els.navLoader) els.navLoader.hidden = true;
+    pageLoader.waitAndReveal(getCurrentViewLoaderOptions());
+  }
 }
 
 /* =========================================================
@@ -1322,10 +1531,10 @@ function openShortClip({ title, sub, videoUrl, poster, caption, limitSec = null 
   const isSetlog = limitSec === 2;
   els.clipModal.classList.toggle("is-setlog-clip", isSetlog);
 
-  els.clipTitle.textContent = title || "Video";
-  els.clipSub.textContent = sub || "";
-  els.clipCaption.textContent = caption || "";
-  els.clipTimer.textContent = limitSec ? `0:00 / 0:0${limitSec}` : "0:00";
+  if (els.clipTitle) els.clipTitle.textContent = title || "Video";
+  if (els.clipSub) els.clipSub.textContent = sub || "";
+  if (els.clipCaption) els.clipCaption.textContent = caption || "";
+  if (els.clipTimer) els.clipTimer.textContent = limitSec ? `0:00 / 0:0${limitSec}` : "0:00";
 
   els.clipVideo.pause();
   els.clipVideo.muted = false;
@@ -1351,6 +1560,7 @@ function closeShortClip() {
   els.clipVideo.removeAttribute("src");
   els.clipVideo.load();
   els.clipModal.hidden = true;
+  videoWakeLock.sync();
 }
 
 function renderLightbox() {
@@ -1360,25 +1570,28 @@ function renderLightbox() {
   state.lightboxIndex = idx;
   const photo = photos[idx];
 
-  const yearStr = extractYear(photo.date);
-  const yearNum = Number(yearStr);
-  const displayDate =
-    yearNum >= 2025
-      ? photo.date
-        ? formatDate(photo.date)
-        : ""
-      : yearStr || photo.date || "";
-
-  els.lightboxImg.src = photo.fullUrl || photo.url;
-  els.lightboxImg.alt = photo.hideTitle ? displayDate || "Selfie" : photo.title || "Photo";
-  if (photo.hideTitle) {
-    els.lightboxTitle.textContent = displayDate;
-    els.lightboxSub.textContent = "";
+  const isVideo = photo.type === "video" || Boolean(photo.videoUrl);
+  if (isVideo && els.lightboxVideo) {
+    els.lightboxImg.hidden = true;
+    els.lightboxImg.src = "";
+    els.lightboxVideo.hidden = false;
+    els.lightboxVideo.poster = photo.poster || photo.url || "";
+    els.lightboxVideo.src = photo.videoUrl || photo.fullUrl || "";
+    els.lightboxVideo.currentTime = 0;
+    const p = els.lightboxVideo.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
   } else {
-    els.lightboxTitle.textContent = photo.title || "Photo";
-    els.lightboxSub.textContent = displayDate;
+    if (els.lightboxVideo) {
+      els.lightboxVideo.pause();
+      els.lightboxVideo.hidden = true;
+      els.lightboxVideo.removeAttribute("src");
+      els.lightboxVideo.load();
+    }
+    els.lightboxImg.hidden = false;
+    els.lightboxImg.src = photo.fullUrl || photo.url;
+    els.lightboxImg.alt = photo.title || "Photo";
   }
-  els.lightboxCounter.textContent = `${idx + 1} / ${photos.length}`;
+
   els.lightboxPrev.hidden = idx <= 0;
   els.lightboxNext.hidden = idx >= photos.length - 1;
 }
@@ -1394,7 +1607,15 @@ function openLightbox(photos, index) {
 function closeLightbox() {
   els.lightbox.hidden = true;
   els.lightboxImg.src = "";
+  els.lightboxImg.hidden = false;
+  if (els.lightboxVideo) {
+    els.lightboxVideo.pause();
+    els.lightboxVideo.hidden = true;
+    els.lightboxVideo.removeAttribute("src");
+    els.lightboxVideo.load();
+  }
   state.lightboxPhotos = [];
+  videoWakeLock.sync();
 }
 
 function openSecretVideoModal(doc) {
@@ -1441,7 +1662,7 @@ function renderModalStage() {
     const poster = resolveCoverImage(d);
     els.modalStage.innerHTML = `
       <div class="video-embed-wrap is-direct-video${verticalClass}">
-        <video controls playsinline ${poster ? `poster="${escapeHtml(poster)}"` : ""}>
+        <video controls playsinline preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ""}>
           <source src="${escapeHtml(d.videoUrl)}" />
         </video>
       </div>
@@ -1468,6 +1689,7 @@ function renderModalStage() {
           src="${escapeHtml(getYouTubeEmbedUrl(ytId))}"
           title="${escapeHtml(d.title || "YouTube Video")}"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          referrerpolicy="strict-origin-when-cross-origin"
           allowfullscreen
         ></iframe>
       </div>
@@ -1485,7 +1707,7 @@ function renderModalStage() {
     const showNext = idx < images.length - 1;
 
     els.modalStage.innerHTML = `
-      <img src="${escapeHtml(images[idx])}" alt="${escapeHtml(d.title || "")}" />
+      <img src="${escapeHtml(images[idx])}" alt="${escapeHtml(d.title || "")}" decoding="async" />
       ${showPrev ? `<button type="button" class="stage-nav prev" id="stage-prev" aria-label="이전 사진">‹</button>` : ""}
       ${showNext ? `<button type="button" class="stage-nav next" id="stage-next" aria-label="다음 사진">›</button>` : ""}
       ${images.length > 1 ? `<span class="stage-counter">${idx + 1} / ${images.length}</span>` : ""}
@@ -1516,7 +1738,7 @@ function renderModalStage() {
         .map(
           (url, i) => `
           <button type="button" class="modal-thumb ${i === idx ? "active" : ""}" data-thumb-index="${i}">
-            <img src="${escapeHtml(url)}" alt="미리보기 ${i + 1}" />
+            <img src="${escapeHtml(url)}" alt="미리보기 ${i + 1}" loading="lazy" decoding="async" />
           </button>
         `
         )
@@ -1531,7 +1753,7 @@ function renderModalStage() {
   if (cover && d.videoUrl) {
     if (mainBubble) mainBubble.classList.add("has-media");
     els.modalStage.hidden = false;
-    els.modalStage.innerHTML = `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" />`;
+    els.modalStage.innerHTML = `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" decoding="async" />`;
     els.modalThumbs.hidden = true;
     return;
   }
@@ -1560,7 +1782,7 @@ function openModal(doc) {
   const cover = resolveCoverImage(d);
 
   els.modalAvatar.innerHTML = cover
-    ? `<img src="${escapeHtml(cover)}" alt="" />`
+    ? `<img src="${escapeHtml(cover)}" alt="" decoding="async" />`
     : avatarIconSvg(d.mediaType);
 
   els.modalTitle.textContent = d.title || "제목 없음";
@@ -1618,6 +1840,7 @@ function closeModal() {
   state.selectedItem = null;
   els.modal.hidden = true;
   els.modalStage.innerHTML = "";
+  videoWakeLock.sync();
 }
 
 function getAllKnownVideoById(id) {
@@ -1637,6 +1860,8 @@ const ctx = {
   els,
   PAGE_SIZE,
   PROFILE_AVATAR,
+  useUnifiedPageLoader: true,
+  syncVideoWakeLock: () => videoWakeLock.sync(),
   getItemsForChannel,
   hasMoreForChannel,
   updateInfiniteSentinel,
@@ -1645,6 +1870,8 @@ const ctx = {
   scrollMainToTop,
   runWithTransition,
   renderGrid,
+  setActiveTab,
+  openHomeSnsApp,
   openLightbox,
   openShortClip,
   openModal,
@@ -1656,11 +1883,13 @@ const ctx = {
    Grid Event Dispatcher
    ========================================================= */
 async function handleGridInteraction(target, event) {
+  if (handleHomeInteraction(ctx, target)) return;
   if (handleMusicsInteraction(ctx, target, event)) return;
 
   // SNS 플랫폼 메뉴 선택
   const snsRow = target.closest(".sns-menu-row");
   if (snsRow) {
+    state.enteredSnsFromHome = false;
     state.selectedSnsPlatform = snsRow.dataset.snsPlatform;
     state.selectedIgPostId = null;
     state.selectedIgReelId = null;
@@ -1670,10 +1899,12 @@ async function handleGridInteraction(target, event) {
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    els.navLoader.hidden = false;
-    els.grid.hidden = true;
+    if (!isCurrentChannelDataReady()) {
+      pageLoader.show();
+      if (els.navLoader) els.navLoader.hidden = true;
+    }
     await ensureCurrentRouteDataLoaded();
-    runWithTransition(() => renderGrid(), 120);
+    runWithTransition(() => renderGrid(), 0);
     return;
   }
 
@@ -1740,11 +1971,13 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
   const validTabs = (state.menus?.tabs || []).map((t) => t.id);
   const tab = validTabs.includes(first) ? first : "home";
 
+  const wasChatLog = isChatLogViewActive();
   detachChatLogScroll();
   closeReelViewer(ctx, { syncUrl: false });
   state.activeTab = tab;
   state.selectedAlbumId = null;
   state.selectedSnsPlatform = null;
+  state.enteredSnsFromHome = false;
   state.selectedIgPostId = null;
   state.selectedIgReelId = null;
   state.selectedRnPostId = null;
@@ -1799,6 +2032,11 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
     state.category = "all";
   }
 
+  if (wasChatLog && !isChatLogViewActive()) {
+    clearGridForExit();
+    scrollMainToTop("instant");
+  }
+
   renderMainTabbar();
   updateAppBar();
   renderVideosChrome(ctx);
@@ -1808,18 +2046,24 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
   }
 }
 
-function applyBranding() {
+function applyBranding({ skipAppBar = false } = {}) {
   document.title = SITE_CONFIG.siteTitle;
-  els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
-  updateAppBar();
+  if (els.siteTitle) {
+    els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
+  }
+  if (!skipAppBar) {
+    updateAppBar();
+  }
 
-  els.quickLinks.innerHTML = (SITE_CONFIG.quickLinks || [])
-    .filter((link) => isSafeHttpUrl(link.url))
-    .map(
-      (link) =>
-        `<a class="topbar-link" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>`
-    )
-    .join(`<span class="topbar-divider">|</span>`);
+  if (els.quickLinks) {
+    els.quickLinks.innerHTML = (SITE_CONFIG.quickLinks || [])
+      .filter((link) => isSafeHttpUrl(link.url))
+      .map(
+        (link) =>
+          `<a class="topbar-link" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>`
+      )
+      .join(`<span class="topbar-divider">|</span>`);
+  }
 }
 
 function updateAdminAccessUI() {
@@ -1832,6 +2076,10 @@ function updateAdminAccessUI() {
     els.topbarAddBtn.setAttribute("href", isAdmin ? "/admin" : "/login");
     els.topbarAddBtn.title = isAdmin ? "글쓰기 / 수정" : "로그인";
     els.topbarAddBtn.setAttribute("aria-label", isAdmin ? "글쓰기 및 수정" : "로그인");
+  }
+  const homeAdminLink = els.grid?.querySelector(".home-dock-admin");
+  if (homeAdminLink) {
+    homeAdminLink.setAttribute("href", isAdmin ? "/admin" : "/login");
   }
 }
 
@@ -1855,7 +2103,19 @@ function bindEvents() {
   els.brandHomeLink?.addEventListener("click", (e) => {
     if (window.location.protocol === "file:") return;
     e.preventDefault();
-    setActiveTab("home", { shouldScroll: true, withLoading: true });
+    if (els.modal && !els.modal.hidden) closeModal();
+    if (els.lightbox && !els.lightbox.hidden) closeLightbox();
+    if (els.clipModal && !els.clipModal.hidden) closeShortClip();
+    if (els.storyModal && !els.storyModal.hidden) closeStoryHighlight(ctx);
+    if (els.scLyricsModal && !els.scLyricsModal.hidden) closeLyricsModal(ctx);
+    if (els.reelsModal && !els.reelsModal.hidden) closeReelViewer(ctx, { syncUrl: false });
+    if (els.secretModal && !els.secretModal.hidden) closeSecretVideoModal();
+    if (state.activeTab === "home" && !state.tag) {
+      syncUrlPath("replace");
+      scrollMainToTop("smooth");
+      return;
+    }
+    setActiveTab("home", { shouldScroll: true, withLoading: false });
   });
 
   els.mainTabbar?.addEventListener("click", (e) => {
@@ -1879,9 +2139,29 @@ function bindEvents() {
 
   window.addEventListener("popstate", async () => {
     applyRouteFromLocation({ syncUrl: false });
+    const hasPendingDetailSlug = Boolean(
+      state.selectedIgPostId || state.selectedIgReelId || state.selectedRnPostId
+    );
+    if (isCurrentChannelDataReady() && !hasPendingDetailSlug) {
+      renderGrid();
+      return;
+    }
+    if (!isCurrentChannelDataReady()) {
+      pageLoader.show();
+    }
     await ensureCurrentRouteDataLoaded();
     renderGrid();
   });
+
+  if (typeof window.matchMedia === "function") {
+    const mobileChromeMq = window.matchMedia(MOBILE_CHROME_MEDIA_QUERY);
+    const handleViewportChromeChange = () => updateAppBar();
+    if (typeof mobileChromeMq.addEventListener === "function") {
+      mobileChromeMq.addEventListener("change", handleViewportChromeChange);
+    } else if (typeof mobileChromeMq.addListener === "function") {
+      mobileChromeMq.addListener(handleViewportChromeChange);
+    }
+  }
 
   els.navBackBtn?.addEventListener("click", goBackFromSubmenu);
 
@@ -1897,6 +2177,7 @@ function bindEvents() {
 
   els.activeTagBtn?.addEventListener("click", () => {
     state.tag = "";
+    updateAppBar();
     renderGrid();
   });
 
@@ -1907,7 +2188,7 @@ function bindEvents() {
   els.grid?.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const interactive = e.target.closest(
-      "[data-music-play], .sns-menu-row, .ig-grid-cell, .ig-reel-cell, .setlog-media-bubble, .rn-card, .album-row, .photo-grid-item, .video-item-card, .archive-card"
+      ".home-app-tile, [data-music-play], .sns-menu-row, .ig-grid-cell, .ig-reel-cell, .setlog-media-bubble, .rn-card, .album-row, .photo-grid-item, .video-item-card, .archive-card"
     );
     if (!interactive) return;
     e.preventDefault();
@@ -1920,7 +2201,14 @@ function bindEvents() {
   // Clip Player Events
   els.clipClose?.addEventListener("click", closeShortClip);
   els.clipModal?.addEventListener("click", (e) => {
-    if (e.target === els.clipModal) closeShortClip();
+    const t = e.target;
+    if (
+      t === els.clipModal ||
+      t?.classList?.contains("clip-shell") ||
+      t?.classList?.contains("clip-stage")
+    ) {
+      closeShortClip();
+    }
   });
   els.clipVideo?.addEventListener("timeupdate", () => {
     const limit = state.clipLimitSec;
@@ -1944,10 +2232,17 @@ function bindEvents() {
     }
   });
 
-  // Lightbox Events
+  // Lightbox Events (사진·영상 외부의 검은 공백 클릭 시에도 닫기)
   els.lightboxClose?.addEventListener("click", closeLightbox);
   els.lightbox?.addEventListener("click", (e) => {
-    if (e.target === els.lightbox) closeLightbox();
+    const t = e.target;
+    if (
+      t === els.lightbox ||
+      t?.classList?.contains("lightbox-shell") ||
+      t?.classList?.contains("lightbox-stage")
+    ) {
+      closeLightbox();
+    }
   });
   els.lightboxPrev?.addEventListener("click", () => {
     if (state.lightboxIndex > 0) {
@@ -2085,17 +2380,51 @@ async function openItemFromHash() {
 
 async function init() {
   initInteractionGuards();
-  applyBranding();
-  renderMainTabbar();
+  videoWakeLock.init();
+  applyRouteFromLocation({ syncUrl: false });
+  applyBranding({ skipAppBar: true });
   bindEvents();
   setupInfiniteScroll();
-  await initAuthSession();
-  state.menus = await loadSiteMenus(state.naru);
-  renderMainTabbar();
-  applyRouteFromLocation({ syncUrl: true });
-  await ensureCurrentRouteDataLoaded();
-  renderGrid();
-  await openItemFromHash();
+
+  const initialViewKey = getCurrentViewKey();
+  const isInitialHome = state.activeTab === "home" && !state.tag;
+  if (isInitialHome) {
+    // 홈 화면은 DB 데이터 없이 캐시 메뉴로 즉시 렌더해 초기 빈 화면 대기 제거
+    renderGrid();
+  }
+
+  try {
+    state.naru = await getNaruClient();
+    const prevMenusJson = JSON.stringify(state.menus);
+
+    const authPromise = initAuthSession();
+    const menusPromise = loadSiteMenus(state.naru);
+    const dataPromise = isInitialHome ? Promise.resolve() : ensureCurrentRouteDataLoaded();
+
+    const [, loadedMenus] = await Promise.all([dataPromise, menusPromise, authPromise]);
+    const menusChanged = JSON.stringify(loadedMenus) !== prevMenusJson;
+    state.menus = loadedMenus;
+
+    if (getCurrentViewKey() === initialViewKey) {
+      if (menusChanged) {
+        applyRouteFromLocation({ syncUrl: true });
+        await ensureCurrentRouteDataLoaded();
+        renderGrid();
+      } else if (!isInitialHome) {
+        syncUrlPath("replace");
+        renderGrid();
+      } else {
+        syncUrlPath("replace");
+      }
+    } else if (menusChanged) {
+      renderMainTabbar();
+    }
+
+    await openItemFromHash();
+  } catch (err) {
+    console.error("초기화 오류:", err);
+    pageLoader.hideNow();
+  }
 }
 
 init();

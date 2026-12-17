@@ -38,7 +38,6 @@ export function getDefaultSiteMenus() {
       videos: [
         { id: "lives", label: "lives", vertical: true },
         { id: "mv", label: "mv", vertical: false },
-        { id: "etc", label: "etc", vertical: false },
       ],
       sns: [
         { id: "instagram", label: "Instagram" },
@@ -88,9 +87,13 @@ export function normalizeSiteMenus(raw) {
   const rawSubs = raw.submenus && typeof raw.submenus === "object" ? raw.submenus : {};
   const submenus = {};
   for (const key of Object.keys(def.submenus)) {
-    submenus[key] = Array.isArray(rawSubs[key])
+    const list = Array.isArray(rawSubs[key])
       ? rawSubs[key].filter((s) => s && s.id && s.label).map((s) => ({ ...s }))
       : def.submenus[key].map((s) => ({ ...s }));
+    submenus[key] =
+      key === "videos"
+        ? list.filter((s) => String(s.id).toLowerCase() !== "etc")
+        : list;
   }
   for (const key of Object.keys(rawSubs)) {
     if (submenus[key]) continue;
@@ -155,6 +158,7 @@ let guardsInitialized = false;
 
 const ALLOWED_CONTEXT_SELECTOR = [
   "#photo-lightbox img",
+  "#photo-lightbox video",
   "#story-modal img",
   "#story-modal video",
   "#clip-modal video",
@@ -457,7 +461,7 @@ export function getYouTubeThumbnail(videoId) {
 }
 
 export function getYouTubeEmbedUrl(videoId) {
-  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
+  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`;
 }
 
 /**
@@ -758,7 +762,14 @@ export function findPostByRouteParam(posts, param) {
 const mediaRatioCache = new Map();
 
 export function applyWidestMediaRatio(containerEl, imageUrls) {
-  if (!containerEl || !Array.isArray(imageUrls) || imageUrls.length === 0) return;
+  if (
+    !containerEl ||
+    !Array.isArray(imageUrls) ||
+    imageUrls.length === 0 ||
+    typeof Image === "undefined"
+  ) {
+    return;
+  }
 
   const validUrls = imageUrls.filter(Boolean);
   if (validUrls.length === 0) return;
@@ -794,6 +805,75 @@ export function applyWidestMediaRatio(containerEl, imageUrls) {
         })
     )
   ).then(updateContainer);
+}
+
+/**
+ * 모바일/데스크톱 브라우저에서 소리가 켜진 상태로 자동재생을 먼저 시도하고,
+ * 브라우저 자동재생 정책으로 거부된 경우에만 즉시 음소거로 폴백해 재생을 보장합니다.
+ */
+export function tryAutoplayVideoWithSound(videoEl, { onMuteChange } = {}) {
+  if (!videoEl || typeof videoEl.play !== "function") {
+    return Promise.resolve({ playing: false, muted: false });
+  }
+
+  videoEl.playsInline = true;
+  videoEl.setAttribute?.("playsinline", "");
+  videoEl.setAttribute?.("webkit-playsinline", "");
+  videoEl.muted = false;
+  try {
+    videoEl.volume = 1;
+  } catch {
+    // 일부 모바일 브라우저에서 volume이 읽기 전용일 수 있음
+  }
+  onMuteChange?.(false);
+
+  const attemptMutedFallback = () => {
+    videoEl.muted = true;
+    onMuteChange?.(true);
+    try {
+      const retry = videoEl.play();
+      if (retry && typeof retry.then === "function") {
+        return retry.then(
+          () => ({ playing: true, muted: true }),
+          () => {
+            if (typeof videoEl.addEventListener === "function") {
+              videoEl.addEventListener(
+                "canplay",
+                () => {
+                  const p = videoEl.play();
+                  if (p && typeof p.catch === "function") p.catch(() => {});
+                },
+                { once: true }
+              );
+            }
+            return { playing: false, muted: true };
+          }
+        );
+      }
+      return Promise.resolve({ playing: true, muted: true });
+    } catch {
+      return Promise.resolve({ playing: false, muted: true });
+    }
+  };
+
+  try {
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      return playPromise.then(
+        () => {
+          const isMuted = Boolean(videoEl.muted);
+          onMuteChange?.(isMuted);
+          return { playing: true, muted: isMuted };
+        },
+        () => attemptMutedFallback()
+      );
+    }
+    const isMuted = Boolean(videoEl.muted);
+    onMuteChange?.(isMuted);
+    return Promise.resolve({ playing: true, muted: isMuted });
+  } catch {
+    return attemptMutedFallback();
+  }
 }
 
 /**

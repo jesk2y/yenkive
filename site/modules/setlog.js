@@ -114,61 +114,99 @@ export function sliceRecentChatLogGroups(groups, limit) {
   return { visibleGroups: sliced, totalCount, hasOlder: totalCount > limit };
 }
 
-export function buildChatLogGroupsHtml(groups, { scope = "setlog", clipBadge = "0:02" } = {}) {
+export function sliceOlderChatLogRange(groups, prevLimit, nextLimit) {
+  const totalCount = countChatLogMessages(groups);
+  const clampedPrev = Math.min(totalCount, Math.max(0, Number(prevLimit) || 0));
+  const clampedNext = Math.min(totalCount, Math.max(clampedPrev, Number(nextLimit) || 0));
+  const startGlobal = Math.max(0, totalCount - clampedNext);
+  const endGlobal = Math.max(0, totalCount - clampedPrev);
+  if (startGlobal >= endGlobal) {
+    return { olderGroups: [], totalCount, hasOlder: startGlobal > 0 };
+  }
+
+  let cursor = 0;
+  const olderGroups = [];
+  for (const g of groups) {
+    const len = g.messages.length;
+    const gStart = cursor;
+    const gEnd = cursor + len;
+    cursor = gEnd;
+
+    if (gEnd <= startGlobal) continue;
+    if (gStart >= endGlobal) break;
+
+    const localStart = Math.max(0, startGlobal - gStart);
+    const localEnd = Math.min(len, endGlobal - gStart);
+    if (localStart < localEnd) {
+      olderGroups.push({
+        ...g,
+        messages: g.messages.slice(localStart, localEnd),
+      });
+    }
+  }
+
+  return { olderGroups, totalCount, hasOlder: startGlobal > 0 };
+}
+
+function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "0:02" } = {}) {
   const pinkAvatarHtml = `
     <span class="setlog-pink-avatar" aria-hidden="true">
-      <img src="/assets/instagram-profile.jpg" alt="" />
+      <img src="/assets/instagram-profile.jpg" alt="" loading="lazy" decoding="async" />
     </span>
   `;
 
-  return groups
-    .map((group) => {
-      const rowsHtml = group.messages
-        .map((msg) => {
-          const idx = msg.origIdx;
-          const avatarSlot = `<div class="setlog-avatar-slot">${msg.showAvatar ? pinkAvatarHtml : ""}</div>`;
+  return group.messages
+    .map((msg) => {
+      const idx = msg.origIdx;
+      const msgKey = `${group.id}:${idx}`;
+      const avatarSlot = `<div class="setlog-avatar-slot">${msg.showAvatar ? pinkAvatarHtml : ""}</div>`;
 
-          if (msg.kind === "text") {
-            return `
-              <div class="setlog-msg-row">
-                ${avatarSlot}
-                <div class="setlog-bubble">${escapeHtml(msg.text)}</div>
-              </div>
-            `;
-          }
-          if (msg.kind === "photo") {
-            const replyClass = msg.isReply ? " is-reply" : "";
-            return `
-              <div class="setlog-msg-row">
-                ${avatarSlot}
-                <div class="setlog-media-bubble photo${replyClass}" data-chatlog-scope="${escapeHtml(scope)}" data-setlog-photo="${escapeHtml(group.id)}:${idx}" tabindex="0" role="button">
-                  <img src="${escapeHtml(msg.url)}" alt="${escapeHtml(msg.title)}" loading="lazy" />
-                </div>
-              </div>
-            `;
-          }
-
-          const thumbHtml = msg.poster
-            ? `<img src="${escapeHtml(msg.poster)}" alt="${escapeHtml(msg.title)}" loading="lazy" />`
-            : `<video src="${escapeHtml(msg.videoUrl)}#t=0.1" muted playsinline preload="metadata"></video>`;
-
-          return `
-            <div class="setlog-msg-row">
-              ${avatarSlot}
-              <div class="setlog-media-bubble video" data-chatlog-scope="${escapeHtml(scope)}" data-setlog-video="${escapeHtml(group.id)}:${idx}" tabindex="0" role="button" aria-label="${escapeHtml(msg.title)} 영상 재생">
-                ${thumbHtml}
-                <div class="setlog-video-play">
-                  <span class="setlog-play-circle" aria-hidden="true">▶</span>
-                </div>
-                ${clipBadge ? `<span class="setlog-clip-badge">${escapeHtml(clipBadge)}</span>` : ""}
-              </div>
+      if (msg.kind === "text") {
+        return `
+          <div class="setlog-msg-row" data-chatlog-msg="${escapeHtml(msgKey)}">
+            ${avatarSlot}
+            <div class="setlog-bubble">${escapeHtml(msg.text)}</div>
+          </div>
+        `;
+      }
+      if (msg.kind === "photo") {
+        const replyClass = msg.isReply ? " is-reply" : "";
+        return `
+          <div class="setlog-msg-row" data-chatlog-msg="${escapeHtml(msgKey)}">
+            ${avatarSlot}
+            <div class="setlog-media-bubble photo${replyClass}" data-chatlog-scope="${escapeHtml(scope)}" data-setlog-photo="${escapeHtml(msgKey)}" tabindex="0" role="button">
+              <img src="${escapeHtml(msg.url)}" alt="${escapeHtml(msg.title)}" loading="lazy" decoding="async" />
             </div>
-          `;
-        })
-        .join("");
+          </div>
+        `;
+      }
+
+      const thumbHtml = msg.poster
+        ? `<img src="${escapeHtml(msg.poster)}" alt="${escapeHtml(msg.title)}" loading="lazy" decoding="async" />`
+        : `<video src="${escapeHtml(msg.videoUrl)}#t=0.1" muted playsinline preload="metadata"></video>`;
 
       return `
-        <div class="setlog-date-divider">${escapeHtml(group.dateLabel)}</div>
+        <div class="setlog-msg-row" data-chatlog-msg="${escapeHtml(msgKey)}">
+          ${avatarSlot}
+          <div class="setlog-media-bubble video" data-chatlog-scope="${escapeHtml(scope)}" data-setlog-video="${escapeHtml(msgKey)}" tabindex="0" role="button" aria-label="${escapeHtml(msg.title)} 영상 재생">
+            ${thumbHtml}
+            <div class="setlog-video-play">
+              <span class="setlog-play-circle" aria-hidden="true">▶</span>
+            </div>
+            ${clipBadge ? `<span class="setlog-clip-badge">${escapeHtml(clipBadge)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+export function buildChatLogGroupsHtml(groups, { scope = "setlog", clipBadge = "0:02" } = {}) {
+  return groups
+    .map((group) => {
+      const rowsHtml = buildChatLogRowsHtml(group, { scope, clipBadge });
+      return `
+        <div class="setlog-date-divider" data-chatlog-group="${escapeHtml(group.id)}">${escapeHtml(group.dateLabel)}</div>
         ${rowsHtml}
       `;
     })
@@ -218,96 +256,264 @@ export function renderChatLogView({
 
   if (emptyEl) emptyEl.hidden = true;
 
+  const prevVisibleCount = Number(stateRef.visibleCount) || pageSize;
   if (!append) {
     stateRef.visibleCount = pageSize;
+  }
+
+  const prependOlderMessages = (olderGroups, totalCountAfter) => {
+    if (!scrollEl || !olderGroups.length) return;
+
+    const anchorEl =
+      typeof containerEl.querySelector === "function"
+        ? containerEl.querySelector("[data-chatlog-msg]")
+        : null;
+    const prevAnchorTop =
+      anchorEl && typeof anchorEl.getBoundingClientRect === "function"
+        ? anchorEl.getBoundingClientRect().top
+        : null;
+    const prevScrollHeight = scrollEl.scrollHeight;
+    const prevScrollTop = scrollEl.scrollTop;
+
+    const firstDivider =
+      typeof containerEl.querySelector === "function"
+        ? containerEl.querySelector(".setlog-date-divider[data-chatlog-group]")
+        : null;
+    const firstGroupId = firstDivider?.dataset?.chatlogGroup || "";
+    const lastOlder = olderGroups[olderGroups.length - 1];
+
+    if (firstDivider && lastOlder && lastOlder.id === firstGroupId) {
+      const sameDayHtml = buildChatLogRowsHtml(lastOlder, { scope, clipBadge });
+      if (sameDayHtml && typeof firstDivider.insertAdjacentHTML === "function") {
+        firstDivider.insertAdjacentHTML("afterend", sameDayHtml);
+      }
+      const earlierGroups = olderGroups.slice(0, -1);
+      if (earlierGroups.length > 0 && typeof containerEl.insertAdjacentHTML === "function") {
+        containerEl.insertAdjacentHTML(
+          "afterbegin",
+          buildChatLogGroupsHtml(earlierGroups, { scope, clipBadge })
+        );
+      }
+    } else if (typeof containerEl.insertAdjacentHTML === "function") {
+      containerEl.insertAdjacentHTML(
+        "afterbegin",
+        buildChatLogGroupsHtml(olderGroups, { scope, clipBadge })
+      );
+    } else {
+      const { visibleGroups } = sliceRecentChatLogGroups(allGroups, stateRef.visibleCount);
+      containerEl.innerHTML = buildChatLogGroupsHtml(visibleGroups, { scope, clipBadge });
+    }
+
+    onCountChange?.(Math.min(totalCountAfter, stateRef.visibleCount));
+
+    let nextScrollTop = null;
+    if (anchorEl && prevAnchorTop !== null && typeof anchorEl.getBoundingClientRect === "function") {
+      const delta = anchorEl.getBoundingClientRect().top - prevAnchorTop;
+      if (Number.isFinite(delta) && delta > 0) {
+        nextScrollTop = prevScrollTop + delta;
+      }
+    }
+    if (nextScrollTop === null) {
+      const heightDelta = scrollEl.scrollHeight - prevScrollHeight;
+      if (heightDelta > 0) {
+        nextScrollTop = prevScrollTop + heightDelta;
+      }
+    }
+
+    if (nextScrollTop !== null) {
+      const isCoarsePointer =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches;
+      if (isCoarsePointer && scrollEl.style) {
+        // 모바일(iOS/Android) 관성 스크롤이 보정된 scrollTop을 0으로 덮어쓰는 현상 방지
+        const prevOverflowY = scrollEl.style.overflowY;
+        scrollEl.style.overflowY = "hidden";
+        scrollEl.scrollTop = nextScrollTop;
+        void scrollEl.offsetHeight;
+        scrollEl.style.overflowY = prevOverflowY;
+      } else {
+        scrollEl.scrollTop = nextScrollTop;
+      }
+    }
+  };
+
+  if (append && scrollEl) {
+    const { olderGroups, totalCount } = sliceOlderChatLogRange(
+      allGroups,
+      prevVisibleCount,
+      stateRef.visibleCount
+    );
+    prependOlderMessages(olderGroups, totalCount);
+    return;
   }
 
   const { visibleGroups, totalCount } = sliceRecentChatLogGroups(
     allGroups,
     stateRef.visibleCount
   );
-  const groupsHtml = buildChatLogGroupsHtml(visibleGroups, { scope, clipBadge });
-
-  if (append && scrollEl) {
-    const prevScrollHeight = scrollEl.scrollHeight;
-    const prevScrollTop = scrollEl.scrollTop;
-
-    containerEl.innerHTML = groupsHtml;
-    onCountChange?.(Math.min(totalCount, stateRef.visibleCount));
-
-    const newScrollHeight = scrollEl.scrollHeight;
-    scrollEl.scrollTop = prevScrollTop + (newScrollHeight - prevScrollHeight);
-    return;
-  }
+  const rowsHtml = buildChatLogGroupsHtml(visibleGroups, { scope, clipBadge });
 
   detachChatLogScroll();
-  containerEl.innerHTML = groupsHtml;
-  onCountChange?.(Math.min(totalCount, stateRef.visibleCount));
 
   let autoPinBottom = true;
   let isLoadingOlder = false;
+  let cooldownTimer = null;
+  let scrollListenerAttached = false;
+  let scrollRafId = null;
+  let cachedTotalCount = totalCount;
+  let lastScrollTop = Number.POSITIVE_INFINITY;
 
-  const handleScroll = () => {
+  const processScrollFrame = () => {
+    scrollRafId = null;
     if (!scrollEl || !isActiveView()) {
       detachChatLogScroll();
       return;
     }
 
+    const currentTop = scrollEl.scrollTop;
     const distFromBottom =
-      scrollEl.scrollHeight - (scrollEl.scrollTop + scrollEl.clientHeight);
+      scrollEl.scrollHeight - (currentTop + scrollEl.clientHeight);
     if (distFromBottom > 40) {
       autoPinBottom = false;
     }
 
-    const currentTotal = countChatLogMessages(getGroups());
+    const scrollingUp = currentTop <= lastScrollTop;
+    lastScrollTop = currentTop;
+
     if (
       !autoPinBottom &&
       !isLoadingOlder &&
-      scrollEl.scrollTop < 120 &&
-      stateRef.visibleCount < currentTotal
+      scrollingUp &&
+      currentTop < 120 &&
+      stateRef.visibleCount < cachedTotalCount
     ) {
+      const freshGroups = getGroups();
+      cachedTotalCount = countChatLogMessages(freshGroups);
+      if (stateRef.visibleCount >= cachedTotalCount) return;
+
       isLoadingOlder = true;
-      stateRef.visibleCount += pageSize;
-      renderChatLogView({
-        containerEl,
-        scrollEl,
-        getGroups,
-        isActiveView,
-        scope,
-        clipBadge,
-        emptyText,
-        emptyEl,
-        emptyDescEl,
-        onCountChange,
-        pageSize,
-        stateRef,
-        append: true,
-      });
-      requestAnimationFrame(() => {
+      const beforeLimit = stateRef.visibleCount;
+      const nextLimit = Math.min(cachedTotalCount, beforeLimit + pageSize);
+      stateRef.visibleCount = nextLimit;
+      const { olderGroups, totalCount: totalAfter } = sliceOlderChatLogRange(
+        freshGroups,
+        beforeLimit,
+        nextLimit
+      );
+      cachedTotalCount = totalAfter;
+      prependOlderMessages(olderGroups, totalAfter);
+      lastScrollTop = scrollEl.scrollTop;
+
+      if (cooldownTimer) clearTimeout(cooldownTimer);
+      cooldownTimer = setTimeout(() => {
+        cooldownTimer = null;
         isLoadingOlder = false;
-      });
+        if (scrollEl) lastScrollTop = scrollEl.scrollTop;
+      }, 280);
     }
   };
 
+  const handleScroll = () => {
+    if (scrollRafId !== null) return;
+    if (typeof requestAnimationFrame === "function") {
+      scrollRafId = requestAnimationFrame(processScrollFrame);
+    } else {
+      processScrollFrame();
+    }
+  };
+
+  let cancelled = false;
   const scrollToBottom = () => {
-    if (!autoPinBottom || !scrollEl || !isActiveView()) return;
+    if (cancelled || !autoPinBottom || !scrollEl || !isActiveView()) return;
     scrollEl.scrollTop = scrollEl.scrollHeight;
+    lastScrollTop = scrollEl.scrollTop;
   };
 
   activeScrollCleanup = () => {
-    scrollEl?.removeEventListener("scroll", handleScroll);
+    cancelled = true;
+    if (scrollRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(scrollRafId);
+      scrollRafId = null;
+    }
+    if (cooldownTimer) {
+      clearTimeout(cooldownTimer);
+      cooldownTimer = null;
+    }
+    if (containerEl?.style) containerEl.style.visibility = "";
+    scrollEl?.removeEventListener?.("scroll", handleScroll);
   };
 
-  requestAnimationFrame(() => {
+  // 말풍선 위치가 스크롤/이미지 로드로 흔들리지 않도록 숨김 상태에서 먼저 배치하고 고정 위치 확정 후 공개
+  const canDeferReveal =
+    typeof requestAnimationFrame === "function" &&
+    typeof containerEl.querySelectorAll === "function" &&
+    Boolean(containerEl.style);
+
+  if (canDeferReveal) {
+    containerEl.style.visibility = "hidden";
+  }
+
+  containerEl.innerHTML = rowsHtml;
+  onCountChange?.(Math.min(totalCount, stateRef.visibleCount));
+
+  if (!canDeferReveal) {
+    scrollToBottom();
+    return;
+  }
+
+  const mediaEls = Array.from(containerEl.querySelectorAll("img, video"));
+  const waitForMedia = mediaEls.map(
+    (media) =>
+      new Promise((resolve) => {
+        if (media.tagName === "IMG") {
+          media.loading = "eager";
+          if (media.complete) {
+            if (typeof media.decode === "function") {
+              media.decode().then(resolve, resolve);
+            } else {
+              resolve();
+            }
+            return;
+          }
+          const done = () => {
+            if (typeof media.decode === "function") {
+              media.decode().then(resolve, resolve);
+            } else {
+              resolve();
+            }
+          };
+          media.addEventListener("load", done, { once: true });
+          media.addEventListener("error", resolve, { once: true });
+        } else {
+          if (media.readyState >= 1) {
+            resolve();
+            return;
+          }
+          media.addEventListener("loadedmetadata", resolve, { once: true });
+          media.addEventListener("error", resolve, { once: true });
+        }
+      })
+  );
+
+  const maxWaitPromise = new Promise((resolve) => setTimeout(resolve, 1400));
+
+  Promise.race([Promise.all(waitForMedia), maxWaitPromise]).then(() => {
+    if (cancelled || !isActiveView()) return;
     scrollToBottom();
     requestAnimationFrame(() => {
+      if (cancelled || !isActiveView()) return;
       scrollToBottom();
-      scrollEl?.removeEventListener("scroll", handleScroll);
-      scrollEl?.addEventListener("scroll", handleScroll, { passive: true });
+      containerEl.style.visibility = "";
+      if (!scrollListenerAttached) {
+        scrollListenerAttached = true;
+        scrollEl?.removeEventListener?.("scroll", handleScroll);
+        scrollEl?.addEventListener("scroll", handleScroll, { passive: true });
+      }
     });
   });
 
-  containerEl.querySelectorAll("img, video").forEach((media) => {
+  mediaEls.forEach((media) => {
     media.addEventListener("load", scrollToBottom, { once: true });
     media.addEventListener("loadedmetadata", scrollToBottom, { once: true });
   });

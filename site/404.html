@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f3f3f4" />
+    <meta name="theme-color" content="#145ea8" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>404 · yen.kive</title>
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
@@ -14,21 +15,19 @@
   <body>
     <div class="mobile-shell">
       <header class="wa-header">
-        <div class="wa-topbar">
-          <a href="/" class="wa-brand-mini">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/home" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
             <img
-              class="wa-brand-icon"
+              class="site-brand-bar-icon"
               src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
               alt=""
-              width="18"
-              height="18"
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
             />
-            <span>~2026</span>
+            <span class="site-brand-bar-text">yenkive</span>
           </a>
-
-          <div class="wa-topbar-actions">
-            <a href="/login" class="topbar-link topbar-add-btn" aria-label="로그인" title="로그인">+</a>
-          </div>
         </div>
       </header>
 

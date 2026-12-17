@@ -24,14 +24,19 @@ import {
   updateLyricsSyncSummary,
 } from "./admin-modules/lyrics-modal.js";
 import {
+  addPhotoCategoryToMenus,
   buildPayloadForChannel,
   fetchYouTubeMeta,
   fillFormForEdit,
   getChannelMeta,
+  getManageChannelTabs,
+  inferChannelFromDoc,
   refreshInstagramHighlightStats,
+  removePhotoCategoryFromMenus,
   syncFormForChannel,
   updateHighlightLimitUI,
 } from "./admin-modules/channel-forms.js";
+import { createAdminNavController } from "./admin-modules/admin-nav.js";
 
 const ADMIN_PAGE_SIZE = 10;
 
@@ -40,6 +45,8 @@ const state = {
   admin: null,
   menus: readCachedMenus(),
   adminMode: "hub", // "hub" | "write" | "menus" | "manage"
+  manageChannel: "photos",
+  listRequestSeq: 0,
   items: [],
   listCursor: undefined,
   listHasMore: false,
@@ -61,6 +68,7 @@ const state = {
 const els = {
   siteTitle: document.getElementById("site-title"),
   pageTitle: document.getElementById("admin-page-title"),
+  adminBackBtn: document.getElementById("admin-back-btn"),
   loginGate: document.getElementById("login-page"),
   loginForm: document.getElementById("login-form"),
   loginIdInput: document.getElementById("login-id"),
@@ -87,9 +95,6 @@ const els = {
   igKind: document.getElementById("f-ig-kind"),
   igNewHighlightWrap: document.getElementById("ig-new-highlight-wrap"),
   igNewHighlight: document.getElementById("f-ig-new-highlight"),
-  igHighlightLimitAlert: document.getElementById("ig-highlight-limit-alert"),
-  igHighlightLimitText: document.getElementById("ig-highlight-limit-text"),
-  igCreateNewHighlightBtn: document.getElementById("ig-create-new-highlight-btn"),
   igChannelKind: document.getElementById("f-ig-channel-kind"),
   musicArtist: document.getElementById("f-music-artist"),
   musicTitle: document.getElementById("f-music-title"),
@@ -99,6 +104,9 @@ const els = {
   setlogReply: document.getElementById("f-setlog-reply"),
   setlogReplyWrap: document.getElementById("setlog-reply-wrap"),
   photoAlbum: document.getElementById("f-photo-album"),
+  photoAlbumNew: document.getElementById("f-photo-album-new"),
+  photoAlbumAddBtn: document.getElementById("photo-album-add-btn"),
+  photoAlbumDeleteBtn: document.getElementById("photo-album-delete-btn"),
   videoSection: document.getElementById("f-video-section"),
   customSub: document.getElementById("f-custom-sub"),
   videoSecret: document.getElementById("f-video-secret"),
@@ -154,6 +162,7 @@ const els = {
   saveBtn: document.getElementById("save-btn"),
   refreshBtn: document.getElementById("refresh-btn"),
   listCount: document.getElementById("list-count"),
+  manageChannelTabs: document.getElementById("manage-channel-tabs"),
   adminList: document.getElementById("admin-list"),
   uploadDoneModal: document.getElementById("upload-done-modal"),
   uploadDoneGoBtn: document.getElementById("upload-done-go-btn"),
@@ -198,13 +207,52 @@ function scrollAdminToTop() {
   }
 }
 
+const adminNav = createAdminNavController({
+  onRestore: (snapshot) => {
+    restoreAdminNavSnapshot(snapshot);
+  },
+});
+
 const adminCtx = {
   state,
   els,
   setAdminMode,
   scrollAdminToTop,
+  pushAdminNav: (snapshot) => adminNav.push(snapshot),
   onMediaListChanged: () => updateHighlightLimitUI(adminCtx),
 };
+
+async function restoreAdminNavSnapshot(snapshot) {
+  const mode = snapshot?.mode || "hub";
+  if (mode === "write") {
+    if (snapshot?.editingId) {
+      let target = state.items.find((it) => it.id === snapshot.editingId);
+      if (!target && state.naru) {
+        try {
+          target = await state.naru.collection(COLLECTION_NAME).get(snapshot.editingId);
+        } catch {
+          target = null;
+        }
+      }
+      if (target) {
+        await fillFormForEdit(adminCtx, target, { recordHistory: false });
+        return;
+      }
+    }
+    if (snapshot?.selectedChannel) {
+      setAdminMode("write", { recordHistory: false });
+      await selectChannel(snapshot.selectedChannel, { recordHistory: false });
+      return;
+    }
+    resetToChannelPicker({ recordHistory: false });
+    setAdminMode("write", { recordHistory: false });
+    return;
+  }
+  if (mode === "manage" && snapshot?.manageChannel) {
+    state.manageChannel = snapshot.manageChannel;
+  }
+  setAdminMode(mode, { recordHistory: false });
+}
 
 /* =========================================================
    Tabbar, Channel Picker & Menu Manager
@@ -251,7 +299,7 @@ function renderChannelPicker() {
       cards.push(`
         <button type="button" class="channel-card" data-pick-channel="setlog">
           <span class="channel-card-icon setlog" aria-hidden="true">
-            <img src="/assets/setlog-icon.jpg" alt="" />
+            <img src="/assets/setlog-icon.jpg" alt="" loading="lazy" decoding="async" />
           </span>
           <span class="channel-card-name">${escapeHtml(snsSubs.find((s) => s.id === "setlog")?.label || "Setlog")}</span>
         </button>
@@ -292,10 +340,17 @@ function syncSelectOptionsFromMenus() {
   const photoSubs = state.menus?.submenus?.photos || [];
   if (els.photoAlbum) {
     const prev = els.photoAlbum.value;
-    els.photoAlbum.innerHTML = photoSubs
-      .map((s) => `<option value="${escapeHtml(s.label)}">${escapeHtml(s.label)}</option>`)
-      .join("");
-    if (photoSubs.some((s) => s.label === prev)) els.photoAlbum.value = prev;
+    if (photoSubs.length === 0) {
+      els.photoAlbum.innerHTML = `<option value="">카테고리를 추가해 주세요</option>`;
+    } else {
+      els.photoAlbum.innerHTML = photoSubs
+        .map((s) => `<option value="${escapeHtml(s.label)}">${escapeHtml(s.label)}</option>`)
+        .join("");
+      if (photoSubs.some((s) => s.label === prev)) els.photoAlbum.value = prev;
+    }
+  }
+  if (els.photoAlbumDeleteBtn) {
+    els.photoAlbumDeleteBtn.disabled = photoSubs.length === 0;
   }
 
   const videoSubs = state.menus?.submenus?.videos || [];
@@ -311,7 +366,29 @@ function syncSelectOptionsFromMenus() {
   }
 }
 
-function setAdminMode(mode) {
+function renderManageChannelTabs() {
+  if (!els.manageChannelTabs) return;
+  const tabs = getManageChannelTabs(state.menus);
+  if (!tabs.some((t) => t.id === state.manageChannel)) {
+    state.manageChannel = tabs[0]?.id || "photos";
+  }
+  els.manageChannelTabs.innerHTML = tabs
+    .map((tab) => {
+      const active = tab.id === state.manageChannel;
+      return `
+        <button
+          type="button"
+          class="manage-channel-tab${active ? " active" : ""}"
+          data-manage-channel="${escapeHtml(tab.id)}"
+          role="tab"
+          aria-selected="${String(active)}"
+        >${escapeHtml(tab.label)}</button>
+      `;
+    })
+    .join("");
+}
+
+function setAdminMode(mode, { recordHistory = true } = {}) {
   state.adminMode = mode;
   els.hubView.hidden = mode !== "hub";
   els.writeView.hidden = mode !== "write";
@@ -319,7 +396,7 @@ function setAdminMode(mode) {
   els.manageView.hidden = mode !== "manage";
 
   if (mode === "hub") {
-    resetToChannelPicker();
+    resetToChannelPicker({ recordHistory: false });
     hideBanner();
   } else if (mode === "write") {
     renderChannelPicker();
@@ -330,7 +407,17 @@ function setAdminMode(mode) {
   } else if (mode === "menus") {
     renderMenuManager();
   } else if (mode === "manage") {
+    renderManageChannelTabs();
     refreshList();
+  }
+
+  if (recordHistory) {
+    adminNav.push({
+      mode,
+      selectedChannel: mode === "write" ? state.selectedChannel : null,
+      editingId: mode === "write" ? state.editingId : null,
+      manageChannel: mode === "manage" ? state.manageChannel : null,
+    });
   }
 
   scrollAdminToTop();
@@ -414,31 +501,33 @@ function renderSubmenuList() {
     .join("");
 }
 
-async function persistMenus(successText) {
+async function persistMenus(successText, nextMenus = state.menus) {
   if (!state.admin) {
     alert("로그인이 필요합니다.");
-    return;
+    return false;
   }
   try {
-    state.menus = await saveSiteMenus(state.admin, state.menus);
+    state.menus = await saveSiteMenus(state.admin, nextMenus);
     renderMenuManager();
     renderChannelPicker();
     syncSelectOptionsFromMenus();
     renderAdminTabbar();
     setBanner(`<span><strong>저장 완료:</strong> ${escapeHtml(successText)}</span>`, "success");
+    return true;
   } catch (err) {
     console.error("메뉴 저장 실패:", err);
     setBanner(
       `<span><strong>저장 실패:</strong> ${escapeHtml(err?.message || err)}</span>`,
       "error"
     );
+    return false;
   }
 }
 
 /* =========================================================
    Channel Selection & Reset
    ========================================================= */
-async function selectChannel(channelKey) {
+async function selectChannel(channelKey, { recordHistory = true } = {}) {
   state.selectedChannel = channelKey;
   if (!state.editingId) {
     els.form.reset();
@@ -458,10 +547,17 @@ async function selectChannel(channelKey) {
     await refreshInstagramHighlightStats(adminCtx);
   }
   syncFormForChannel(adminCtx);
+  if (recordHistory) {
+    adminNav.push({
+      mode: "write",
+      selectedChannel: channelKey,
+      editingId: state.editingId || null,
+    });
+  }
   scrollAdminToTop();
 }
 
-function resetToChannelPicker() {
+function resetToChannelPicker({ recordHistory = false } = {}) {
   state.editingId = null;
   state.selectedChannel = null;
   state.mediaItems = [];
@@ -480,6 +576,13 @@ function resetToChannelPicker() {
   els.audioUploadStatus.textContent = "MP3, WAV, M4A, AAC 음원 파일 업로드";
   renderAllMediaPreviews(adminCtx);
   syncFormForChannel(adminCtx);
+  if (recordHistory && state.adminMode === "write") {
+    adminNav.push({
+      mode: "write",
+      selectedChannel: null,
+      editingId: null,
+    });
+  }
 }
 
 /* =========================================================
@@ -500,7 +603,7 @@ function renderAdminListRowsHtml(docs) {
       return `
         <div class="admin-list-item" data-id="${escapeHtml(doc.id)}">
           <div class="admin-list-thumb">
-            ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : escapeHtml((d.category || d.mediaType || "글").slice(0, 4).toUpperCase())}
+            ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" decoding="async" />` : escapeHtml((d.category || d.mediaType || "글").slice(0, 4).toUpperCase())}
           </div>
           <div class="admin-list-body">
             <div class="admin-list-title">${d.isSecret ? "🔒 " : ""}${escapeHtml(d.title || d.description || "제목 없음")}</div>
@@ -524,13 +627,17 @@ function updateAdminListSentinel() {
 
 async function loadMoreAdminList() {
   if (!state.naru || !state.listHasMore || state.listLoading) return;
+  const reqSeq = state.listRequestSeq;
+  const channel = state.manageChannel;
   state.listLoading = true;
   try {
     const collection = state.naru.collection(COLLECTION_NAME);
     const page = await collection.list({
       size: ADMIN_PAGE_SIZE,
       after: state.listCursor,
+      channel,
     });
+    if (reqSeq !== state.listRequestSeq) return;
     const docs = (page.documents || []).filter((doc) => !isSystemDoc(doc));
     const existingIds = new Set(state.items.map((it) => it.id));
     const fresh = docs.filter((doc) => doc && !existingIds.has(doc.id));
@@ -548,15 +655,23 @@ async function loadMoreAdminList() {
     }
     updateAdminListSentinel();
   } catch (err) {
+    if (reqSeq !== state.listRequestSeq) return;
     console.error("추가 목록 불러오기 실패:", err);
     state.listHasMore = false;
     updateAdminListSentinel();
   } finally {
-    state.listLoading = false;
+    if (reqSeq === state.listRequestSeq) {
+      state.listLoading = false;
+    }
   }
 }
 
 async function refreshList() {
+  const reqSeq = ++state.listRequestSeq;
+  const channel = state.manageChannel;
+  const tabLabel =
+    getManageChannelTabs(state.menus).find((t) => t.id === channel)?.label || channel;
+
   state.items = [];
   state.listCursor = undefined;
   state.listHasMore = false;
@@ -573,7 +688,8 @@ async function refreshList() {
   state.listLoading = true;
   try {
     const collection = state.naru.collection(COLLECTION_NAME);
-    const firstPage = await collection.list({ size: ADMIN_PAGE_SIZE });
+    const firstPage = await collection.list({ size: ADMIN_PAGE_SIZE, channel });
+    if (reqSeq !== state.listRequestSeq) return;
     const loaded = (firstPage.documents || []).filter((doc) => !isSystemDoc(doc));
 
     state.items = loaded;
@@ -584,7 +700,7 @@ async function refreshList() {
       : String(loaded.length);
 
     if (loaded.length === 0) {
-      els.adminList.innerHTML = `<p class="field-hint">아직 등록된 항목이 없습니다. 위에서 채널을 선택해 첫 글을 올려보세요.</p>`;
+      els.adminList.innerHTML = `<p class="field-hint">아직 <strong>${escapeHtml(tabLabel)}</strong> 탭에 등록된 항목이 없습니다.</p>`;
       updateAdminListSentinel();
       return;
     }
@@ -592,10 +708,13 @@ async function refreshList() {
     els.adminList.innerHTML = renderAdminListRowsHtml(loaded);
     updateAdminListSentinel();
   } catch (err) {
+    if (reqSeq !== state.listRequestSeq) return;
     console.error("목록 불러오기 실패:", err);
     els.adminList.innerHTML = `<p class="field-hint">목록을 불러오지 못했습니다. Neon DB(DATABASE_URL) 설정을 확인해 주세요.</p>`;
   } finally {
-    state.listLoading = false;
+    if (reqSeq === state.listRequestSeq) {
+      state.listLoading = false;
+    }
   }
 }
 
@@ -749,8 +868,27 @@ async function handleDelete(docId) {
 /* =========================================================
    Auth UI & Login
    ========================================================= */
+function syncLoginChromeTheme(isLoginScreen) {
+  document.body.classList.toggle("is-login-screen", isLoginScreen);
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const themeColor = isLoginScreen ? "#b9e4fa" : "#145ea8";
+  const outerBg = !isTouchDevice ? "#000000" : isLoginScreen ? themeColor : "#ffffff";
+  document.documentElement.style.setProperty("--outer-bg", outerBg);
+  document.documentElement.style.setProperty("--bottom-chrome-bg", "#ffffff");
+  document.documentElement.style.backgroundColor = outerBg;
+  document.documentElement.style.backgroundImage = "";
+  document.body.style.backgroundColor = outerBg;
+  document.body.style.backgroundImage = "";
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute("content", themeColor);
+}
+
 function updateAuthUI() {
   const loggedIn = Boolean(state.admin);
+  syncLoginChromeTheme(!loggedIn);
   els.logoutBtn.hidden = !loggedIn;
   els.saveBtn.disabled = !loggedIn;
   els.loginGate.hidden = loggedIn;
@@ -788,7 +926,6 @@ function clearLoginNotice() {
 async function enterAdminWorkspace() {
   const editId = new URLSearchParams(window.location.search).get("edit");
   if (editId) {
-    await refreshList();
     let target = state.items.find((it) => it.id === editId);
     if (!target && state.naru) {
       try {
@@ -798,11 +935,19 @@ async function enterAdminWorkspace() {
       }
     }
     if (target) {
-      await fillFormForEdit(adminCtx, target);
+      state.manageChannel = inferChannelFromDoc(state, target);
+      await fillFormForEdit(adminCtx, target, { recordHistory: false });
+      adminNav.initEntry({
+        mode: "write",
+        selectedChannel: state.selectedChannel,
+        editingId: target.id,
+        manageChannel: state.manageChannel,
+      });
       return;
     }
   }
-  setAdminMode("hub");
+  setAdminMode("hub", { recordHistory: false });
+  adminNav.initEntry({ mode: "hub", selectedChannel: null, editingId: null });
 }
 
 async function handleLoginSubmit(e) {
@@ -856,6 +1001,17 @@ async function handleLoginSubmit(e) {
    Event Binding
    ========================================================= */
 function bindEvents() {
+  els.adminBackBtn?.addEventListener("click", () => {
+    adminNav.goBack();
+  });
+  document.getElementById("login-pixel-close-btn")?.addEventListener("click", () => {
+    adminNav.goBack();
+  });
+
+  window.addEventListener("popstate", (e) => {
+    adminNav.handlePopState(e);
+  });
+
   els.loginForm?.addEventListener("submit", handleLoginSubmit);
 
   els.logoutBtn.addEventListener("click", async () => {
@@ -994,16 +1150,64 @@ function bindEvents() {
     }
   });
 
-  els.changeChannelBtn.addEventListener("click", resetToChannelPicker);
-  els.resetFormBtn.addEventListener("click", resetToChannelPicker);
+  els.changeChannelBtn.addEventListener("click", () =>
+    resetToChannelPicker({ recordHistory: true })
+  );
+  els.resetFormBtn.addEventListener("click", () =>
+    resetToChannelPicker({ recordHistory: true })
+  );
+
+  const handleAddPhotoCategory = async () => {
+    const raw = (els.photoAlbumNew?.value || "").trim();
+    if (!raw) {
+      alert("새 카테고리 이름을 입력해 주세요.");
+      els.photoAlbumNew?.focus();
+      return;
+    }
+    const res = addPhotoCategoryToMenus(state.menus, raw);
+    if (!res.ok) {
+      if (res.reason === "duplicate" && res.existing) {
+        els.photoAlbum.value = res.existing.label;
+        alert(`"${res.existing.label}" 카테고리가 이미 존재합니다.`);
+      }
+      return;
+    }
+    const saved = await persistMenus(
+      `Photos 카테고리 "${res.entry.label}"을(를) 추가했습니다.`,
+      res.menus
+    );
+    if (saved) {
+      if (els.photoAlbumNew) els.photoAlbumNew.value = "";
+      if (els.photoAlbum) els.photoAlbum.value = res.entry.label;
+      syncFormForChannel(adminCtx);
+    }
+  };
+
+  els.photoAlbumAddBtn?.addEventListener("click", handleAddPhotoCategory);
+  els.photoAlbumNew?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddPhotoCategory();
+    }
+  });
+
+  els.photoAlbumDeleteBtn?.addEventListener("click", async () => {
+    const selected = String(els.photoAlbum?.value || "").trim();
+    if (!selected) return;
+    if (!window.confirm(`"${selected}" 카테고리를 삭제할까요?`)) return;
+    const res = removePhotoCategoryFromMenus(state.menus, selected);
+    if (!res.ok) return;
+    const saved = await persistMenus(
+      `Photos 카테고리 "${res.removed.label}"을(를) 삭제했습니다.`,
+      res.menus
+    );
+    if (saved) {
+      syncFormForChannel(adminCtx);
+    }
+  });
 
   els.igKind.addEventListener("change", () => syncFormForChannel(adminCtx));
   els.igChannelKind?.addEventListener("change", () => syncFormForChannel(adminCtx));
-  els.igCreateNewHighlightBtn?.addEventListener("click", () => {
-    els.igKind.value = "highlight-__new__";
-    syncFormForChannel(adminCtx);
-    els.igNewHighlight?.focus();
-  });
 
   els.setlogKind.addEventListener("change", () => syncFormForChannel(adminCtx));
   els.photoAlbum.addEventListener("change", () => syncFormForChannel(adminCtx));
@@ -1015,9 +1219,7 @@ function bindEvents() {
 
   let ytDebounce = null;
   els.videoUrl.addEventListener("input", () => {
-    const isYtMode =
-      state.selectedChannel === "videos" ||
-      (state.selectedChannel === "instagram" && els.igKind?.value === "reels");
+    const isYtMode = state.selectedChannel === "videos";
     if (!isYtMode) return;
     if (ytDebounce) clearTimeout(ytDebounce);
     ytDebounce = setTimeout(() => {
@@ -1027,6 +1229,17 @@ function bindEvents() {
 
   els.form.addEventListener("submit", handleSave);
   els.refreshBtn.addEventListener("click", refreshList);
+
+  els.manageChannelTabs?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-manage-channel]");
+    if (!btn) return;
+    const nextChannel = btn.dataset.manageChannel;
+    if (!nextChannel || nextChannel === state.manageChannel) return;
+    state.manageChannel = nextChannel;
+    renderManageChannelTabs();
+    adminNav.updateCurrent({ manageChannel: nextChannel });
+    refreshList();
+  });
 
   els.adminList.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action]");
@@ -1100,8 +1313,11 @@ function bindEvents() {
 
 async function init() {
   initInteractionGuards();
+  adminNav.captureReturnUrl();
   document.title = `로그인 · ${SITE_CONFIG.siteTitle}`;
-  els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
+  if (els.siteTitle) {
+    els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
+  }
 
   setTodayIfEmpty();
   syncFormForChannel(adminCtx);

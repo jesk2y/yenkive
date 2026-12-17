@@ -19,6 +19,7 @@ before(async () => {
     session: (await importProjectModule("api/auth/session.js")).default,
     items: (await importProjectModule("api/items.js")).default,
     upload: (await importProjectModule("api/upload-url.js")).default,
+    directUpload: (await importProjectModule("api/upload.js")).default,
   };
   ({ cookie } = await loginAsAdmin());
 });
@@ -181,4 +182,90 @@ describe("upload-url api", () => {
       assert.equal(res.json.publicUrl, `/r2-upload/${res.json.key}`);
     });
   }
+});
+
+describe("direct upload api image optimization", () => {
+  it("resizes images wider than 800px to 800px and converts all PNGs to JPG", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { Readable } = await import("node:stream");
+    const sharp = (await import("sharp")).default;
+
+    const invokeBinaryUpload = async (buffer, contentType, filename) => {
+      const req = Readable.from([buffer]);
+      req.method = "POST";
+      req.url = "/api/upload";
+      req.headers = {
+        cookie,
+        "content-type": contentType,
+        "x-file-name": encodeURIComponent(filename),
+      };
+      const headers = new Map();
+      let status = 200;
+      let rawBody = "";
+      const res = {
+        get statusCode() {
+          return status;
+        },
+        set statusCode(v) {
+          status = v;
+        },
+        setHeader(k, v) {
+          headers.set(k.toLowerCase(), v);
+        },
+        end(chunk = "") {
+          rawBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+        },
+      };
+      await handlers.directUpload(req, res);
+      return { status, json: JSON.parse(rawBody) };
+    };
+
+    // 1) Wide PNG (1200x900) -> resized to 800x600 and converted to JPG
+    const widePng = await sharp({
+      create: { width: 1200, height: 900, channels: 4, background: { r: 20, g: 120, b: 220, alpha: 0.5 } },
+    })
+      .png()
+      .toBuffer();
+    const res1 = await invokeBinaryUpload(widePng, "image/png", "sample.png");
+    assert.equal(res1.status, 200);
+    assert.equal(res1.json.contentType, "image/jpeg");
+    assert.match(res1.json.key, /\.jpg$/);
+    const saved1 = fs.readFileSync(path.join(process.cwd(), "r2-upload", res1.json.key));
+    const meta1 = await sharp(saved1).metadata();
+    assert.equal(meta1.format, "jpeg");
+    assert.equal(meta1.width, 800);
+    assert.equal(meta1.height, 600);
+
+    // 2) Small PNG (500x400) -> keeps size 500x400 and still converts to JPG
+    const smallPng = await sharp({
+      create: { width: 500, height: 400, channels: 4, background: { r: 255, g: 100, b: 100, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const res2 = await invokeBinaryUpload(smallPng, "image/png", "small.png");
+    assert.equal(res2.status, 200);
+    assert.equal(res2.json.contentType, "image/jpeg");
+    assert.match(res2.json.key, /\.jpg$/);
+    const saved2 = fs.readFileSync(path.join(process.cwd(), "r2-upload", res2.json.key));
+    const meta2 = await sharp(saved2).metadata();
+    assert.equal(meta2.format, "jpeg");
+    assert.equal(meta2.width, 500);
+    assert.equal(meta2.height, 400);
+
+    // 3) Wide JPEG (1000x500) -> resized to 800x400
+    const wideJpg = await sharp({
+      create: { width: 1000, height: 500, channels: 3, background: { r: 30, g: 30, b: 30 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const res3 = await invokeBinaryUpload(wideJpg, "image/jpeg", "wide.jpg");
+    assert.equal(res3.status, 200);
+    assert.equal(res3.json.contentType, "image/jpeg");
+    const saved3 = fs.readFileSync(path.join(process.cwd(), "r2-upload", res3.json.key));
+    const meta3 = await sharp(saved3).metadata();
+    assert.equal(meta3.format, "jpeg");
+    assert.equal(meta3.width, 800);
+    assert.equal(meta3.height, 400);
+  });
 });

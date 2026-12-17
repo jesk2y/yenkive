@@ -1,16 +1,17 @@
 import {
+  applyWidestMediaRatio,
   assignDateRouteSlugs,
   escapeHtml,
   extractYouTubeId,
   findPostByRouteParam,
   formatDate,
   formatMusicLabel,
-  getYouTubeEmbedUrl,
   getYouTubeThumbnail,
   isSafeHttpUrl,
   isYouTubeShortsUrl,
   normalizeMediaItems,
   resolveCoverImage,
+  tryAutoplayVideoWithSound,
 } from "../shared.js";
 import {
   buildChatLogGroups,
@@ -25,26 +26,101 @@ const VOLUME_ON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const VOLUME_OFF_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
 
 const STORY_PHOTO_DURATION_MS = 5000;
+const STORY_HOLD_PAUSE_DELAY_MS = 180;
+export const STORY_ACTIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const IG_CHANNEL_BG_URL = "/assets/ig-channel-bg.jpeg";
 let storyProgressRaf = null;
 let storyStartTs = 0;
+let storyPaused = false;
+let storyElapsedBeforePause = 0;
+let storyHoldTimer = null;
+let storySuppressNextClick = false;
 let ytMessageListenerBound = false;
+let igChannelBgReady = false;
+let igChannelBgPromise = null;
 const pendingYtCovers = new WeakMap();
 
-function registerYtIframeCover(iframeEl, coverEl) {
+export function ensureChannelBgLoaded() {
+  if (typeof Image === "undefined") {
+    igChannelBgReady = true;
+    return Promise.resolve();
+  }
+  if (igChannelBgReady) {
+    return new Promise((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        resolve();
+      }
+    });
+  }
+  if (!igChannelBgPromise) {
+    igChannelBgPromise = new Promise((resolve) => {
+      const img = new Image();
+      const finish = () => {
+        igChannelBgReady = true;
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        } else {
+          resolve();
+        }
+      };
+      img.onload = () => {
+        if (typeof img.decode === "function") {
+          img.decode().then(finish, finish);
+        } else {
+          finish();
+        }
+      };
+      img.onerror = finish;
+      img.src = IG_CHANNEL_BG_URL;
+      if (img.complete && img.naturalWidth > 0) {
+        if (typeof img.decode === "function") {
+          img.decode().then(finish, finish);
+        } else {
+          finish();
+        }
+      }
+    });
+  }
+  return igChannelBgPromise;
+}
+
+function setMuteButtonState(muteBtn, muted) {
+  if (!muteBtn) return;
+  const isMuted = Boolean(muted);
+  muteBtn.dataset.muted = String(isMuted);
+  muteBtn.innerHTML = isMuted ? VOLUME_OFF_SVG : VOLUME_ON_SVG;
+  muteBtn.setAttribute?.("aria-label", isMuted ? "소리 켜기" : "소리 끄기");
+  muteBtn.setAttribute?.("aria-pressed", String(isMuted));
+}
+
+function registerYtIframeCover(iframeEl, coverEl, muteBtn = null) {
   if (!iframeEl || !coverEl) return;
 
   let revealed = false;
+  let playingConfirmed = false;
   const reveal = () => {
     if (revealed) return;
     revealed = true;
     coverEl.classList.add("is-ready");
   };
 
+  const mutedAutoplayFallbackTimer = setTimeout(() => {
+    if (playingConfirmed) return;
+    // 모바일 브라우저 정책으로 소리 켜진 YouTube 자동재생이 막힌 경우 음소거 자동재생으로 즉시 폴백
+    sendYouTubeIframeCommand(iframeEl, "mute");
+    sendYouTubeIframeCommand(iframeEl, "playVideo");
+    setMuteButtonState(muteBtn, true);
+  }, 1100);
+
   const fallbackTimer = setTimeout(reveal, 2200);
   pendingYtCovers.set(iframeEl, {
     reveal: () => {
+      playingConfirmed = true;
+      clearTimeout(mutedAutoplayFallbackTimer);
       clearTimeout(fallbackTimer);
-      setTimeout(reveal, 220);
+      setTimeout(reveal, 180);
     },
   });
 
@@ -55,6 +131,9 @@ function registerYtIframeCover(iframeEl, coverEl) {
         JSON.stringify({ event: "listening", channel: "widget" }),
         "*"
       );
+      sendYouTubeIframeCommand(iframeEl, "unMute");
+      sendYouTubeIframeCommand(iframeEl, "setVolume", [100]);
+      sendYouTubeIframeCommand(iframeEl, "playVideo");
     } catch {
       // ignore cross-origin postMessage errors
     }
@@ -103,11 +182,15 @@ function registerYtIframeCover(iframeEl, coverEl) {
   }
 }
 
-function hydrateYouTubeEmbedCovers(rootEl) {
+function hydrateYouTubeEmbedCovers(rootEl, fallbackMuteBtn = null) {
   if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
   rootEl.querySelectorAll("iframe[data-ig-yt-embed]").forEach((iframeEl) => {
     const coverEl = iframeEl.parentElement?.querySelector(".ig-yt-cover-mask");
-    if (coverEl) registerYtIframeCover(iframeEl, coverEl);
+    const muteBtn =
+      fallbackMuteBtn ||
+      iframeEl.closest?.(".ig-carousel-slide, .ig-post-media")?.querySelector("[data-ig-mute-toggle]") ||
+      null;
+    if (coverEl) registerYtIframeCover(iframeEl, coverEl, muteBtn);
   });
 }
 
@@ -123,15 +206,12 @@ function toggleMediaMuteInContainer(containerEl, muteBtn) {
       const p = videoEl.play();
       if (p && typeof p.catch === "function") p.catch(() => {});
     }
-    muteBtn.dataset.muted = String(videoEl.muted);
-    muteBtn.innerHTML = videoEl.muted ? VOLUME_OFF_SVG : VOLUME_ON_SVG;
-    muteBtn.setAttribute("aria-label", videoEl.muted ? "소리 켜기" : "소리 끄기");
-    muteBtn.setAttribute("aria-pressed", String(videoEl.muted));
+    setMuteButtonState(muteBtn, videoEl.muted);
     return;
   }
 
   if (iframeEl) {
-    const currentlyMuted = muteBtn.dataset.muted !== "false";
+    const currentlyMuted = muteBtn.dataset.muted === "true";
     const nextMuted = !currentlyMuted;
     if (nextMuted) {
       sendYouTubeIframeCommand(iframeEl, "mute");
@@ -140,10 +220,7 @@ function toggleMediaMuteInContainer(containerEl, muteBtn) {
       sendYouTubeIframeCommand(iframeEl, "setVolume", [100]);
       sendYouTubeIframeCommand(iframeEl, "playVideo");
     }
-    muteBtn.dataset.muted = String(nextMuted);
-    muteBtn.innerHTML = nextMuted ? VOLUME_OFF_SVG : VOLUME_ON_SVG;
-    muteBtn.setAttribute("aria-label", nextMuted ? "소리 켜기" : "소리 끄기");
-    muteBtn.setAttribute("aria-pressed", String(nextMuted));
+    setMuteButtonState(muteBtn, nextMuted);
   }
 }
 
@@ -152,7 +229,33 @@ function isInstagramDoc(doc) {
   return d.channel === "instagram" || String(d.category || "").toLowerCase() === "instagram";
 }
 
-export function getInstagramHighlights(items) {
+export function resolveStoryTimestampMs(doc) {
+  const d = doc?.data || {};
+  const candidates = [doc?.createdAt, d.createdAt, d.batchCreatedAt];
+  for (const val of candidates) {
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      return val;
+    }
+    if (typeof val === "string" && val.trim()) {
+      const parsed = Date.parse(val);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  if (typeof d.date === "string" && d.date.trim()) {
+    const raw = d.date.trim().replace(/\./g, "-");
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00+09:00` : raw;
+    const parsed = Date.parse(iso);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+export function isHighlightActive(latestTimestampMs, nowMs = Date.now()) {
+  if (!Number.isFinite(latestTimestampMs) || latestTimestampMs <= 0) return false;
+  return nowMs - latestTimestampMs < STORY_ACTIVE_WINDOW_MS;
+}
+
+export function getInstagramHighlights(items, { nowMs = Date.now() } = {}) {
   const byGroup = new Map();
   const seen = new Set();
 
@@ -185,6 +288,7 @@ export function getInstagramHighlights(items) {
     const mediaItems = normalizeMediaItems(d);
     const id = String(d.igKind).replace(/^highlight-/, "").trim() || "story";
     const musicLabel = formatMusicLabel(d.musicArtist, d.musicTitle);
+    const docTs = resolveStoryTimestampMs(doc);
 
     const slidesToAdd = [];
     if (mediaItems.length > 0) {
@@ -197,6 +301,7 @@ export function getInstagramHighlights(items) {
           poster: m.thumbUrl || resolveCoverImage(d),
           caption: d.description || "",
           musicLabel,
+          timestampMs: docTs,
         });
       }
     } else {
@@ -210,6 +315,7 @@ export function getInstagramHighlights(items) {
           poster: image,
           caption: d.description || "",
           musicLabel,
+          timestampMs: docTs,
         });
       }
     }
@@ -222,10 +328,15 @@ export function getInstagramHighlights(items) {
         id,
         label: id,
         cover: firstSlide.poster || firstSlide.image || "",
+        latestTimestampMs: docTs,
+        isActive: false,
         stories: [],
       });
     }
     const group = byGroup.get(id);
+    if (docTs > group.latestTimestampMs) {
+      group.latestTimestampMs = docTs;
+    }
     for (const s of slidesToAdd) {
       if (!group.cover && (s.poster || s.image)) {
         group.cover = s.poster || s.image;
@@ -234,9 +345,12 @@ export function getInstagramHighlights(items) {
     }
   }
 
-  return Array.from(byGroup.values()).sort((a, b) =>
-    String(b.id).localeCompare(String(a.id))
-  );
+  return Array.from(byGroup.values())
+    .map((group) => ({
+      ...group,
+      isActive: isHighlightActive(group.latestTimestampMs, nowMs),
+    }))
+    .sort((a, b) => String(b.id).localeCompare(String(a.id)));
 }
 
 export function getInstagramPosts(items) {
@@ -363,11 +477,11 @@ export function getInstagramChannelGroups(items) {
   });
 }
 
-function buildInstagramYouTubeEmbedUrl(ytId) {
+export function buildInstagramYouTubeEmbedUrl(ytId, { muted = false } = {}) {
   const params = new URLSearchParams({
     rel: "0",
     autoplay: "1",
-    mute: "1",
+    mute: muted ? "1" : "0",
     playsinline: "1",
     controls: "0",
     loop: "1",
@@ -399,16 +513,45 @@ function sendYouTubeIframeCommand(iframe, func, args = []) {
   }
 }
 
-function buildMuteToggleBtnHtml() {
+function buildMuteToggleBtnHtml(muted = false) {
+  const isMuted = Boolean(muted);
   return `
-    <button type="button" class="ig-video-mute-btn" data-ig-mute-toggle="1" data-muted="true" aria-label="소리 켜기" aria-pressed="true">
-      ${VOLUME_OFF_SVG}
+    <button type="button" class="ig-video-mute-btn" data-ig-mute-toggle="1" data-muted="${String(isMuted)}" aria-label="${isMuted ? "소리 켜기" : "소리 끄기"}" aria-pressed="${String(isMuted)}">
+      ${isMuted ? VOLUME_OFF_SVG : VOLUME_ON_SVG}
     </button>
   `;
 }
 
+function buildInstagramSlideInnerHtml(slide, post, isActive) {
+  if (!slide) return "";
+  if (slide.type === "video") {
+    const ytId = slide.youtubeId || extractYouTubeId(slide.url);
+    if (ytId) {
+      const embedUrl = buildInstagramYouTubeEmbedUrl(ytId, { muted: false });
+      return `
+        <iframe
+          data-ig-yt-embed="${escapeHtml(ytId)}"
+          src="${escapeHtml(embedUrl)}"
+          title="${escapeHtml(post.caption || post.account || "Instagram Video")}"
+          allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          referrerpolicy="strict-origin-when-cross-origin"
+        ></iframe>
+        <div class="ig-yt-cover-mask" aria-hidden="true"></div>
+        ${buildMuteToggleBtnHtml(false)}
+      `;
+    }
+    if (slide.url) {
+      return `
+        <video src="${escapeHtml(slide.url)}" poster="${escapeHtml(slide.thumbUrl || post.poster || post.thumb || "")}" playsinline webkit-playsinline${isActive ? " autoplay" : ""} loop preload="${isActive ? "auto" : "metadata"}"></video>
+        ${buildMuteToggleBtnHtml(false)}
+      `;
+    }
+    return "";
+  }
+  return `<img src="${escapeHtml(slide.url)}" alt="${escapeHtml(post.caption || post.account)}" loading="eager" decoding="async" />`;
+}
+
 function renderInstagramArticleHtml(post, state) {
-  const verifiedSvg = `<svg class="ig-verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.9 4.2 18.5 4 19.6 7.4 22.5 9.6 21.5 13 22.5 16.4 19.6 18.6 18.5 22 14.9 21.8 12 24 9.1 21.8 5.5 22 4.4 18.6 1.5 16.4 2.5 13 1.5 9.6 4.4 7.4 5.5 4 9.1 4.2 12 2Zm-1.1 13.7 5.4-5.4-1.4-1.4-4 4-1.9-1.9-1.4 1.4 3.3 3.3Z"/></svg>`;
   const slides =
     post.mediaItems?.length > 0
       ? post.mediaItems
@@ -433,48 +576,59 @@ function renderInstagramArticleHtml(post, state) {
   const showPrev = multi && idx > 0;
   const showNext = multi && idx < slides.length - 1;
 
-  const navHtml = `
-    ${multi ? `<span class="ig-media-counter">${idx + 1}/${slides.length}</span>` : ""}
-    ${showPrev ? `<button type="button" class="ig-carousel-nav prev" data-ig-slide="-1" data-ig-slide-post="${escapeHtml(post.id)}" aria-label="이전 미디어">‹</button>` : ""}
-    ${showNext ? `<button type="button" class="ig-carousel-nav next" data-ig-slide="1" data-ig-slide-post="${escapeHtml(post.id)}" aria-label="다음 미디어">›</button>` : ""}
-  `;
+  const navHtml = multi
+    ? `
+      <span class="ig-media-counter">${idx + 1}/${slides.length}</span>
+      <button type="button" class="ig-carousel-nav prev" data-ig-slide="-1" data-ig-slide-post="${escapeHtml(post.id)}" aria-label="이전 미디어"${showPrev ? "" : " hidden"}>‹</button>
+      <button type="button" class="ig-carousel-nav next" data-ig-slide="1" data-ig-slide-post="${escapeHtml(post.id)}" aria-label="다음 미디어"${showNext ? "" : " hidden"}>›</button>
+    `
+    : "";
 
   let mediaHtml = "";
-  if (currentSlide?.type === "video") {
+  if (multi) {
+    const slidesHtml = slides
+      .map((slide, i) => {
+        const isVideo = slide?.type === "video";
+        const ytId = isVideo ? slide.youtubeId || extractYouTubeId(slide.url) : "";
+        return `
+          <div class="ig-carousel-slide${isVideo ? " is-video" : ""}${ytId ? " is-yt-embed" : ""}" data-slide-idx="${i}">
+            ${buildInstagramSlideInnerHtml(slide, post, i === idx)}
+          </div>
+        `;
+      })
+      .join("");
+
+    mediaHtml = `
+      <div class="ig-post-media is-carousel" data-ig-carousel="${escapeHtml(post.id)}" data-ig-total="${slides.length}" data-ig-index="${idx}">
+        <div class="ig-carousel-track" style="transform: translate3d(-${idx * 100}%, 0, 0)">
+          ${slidesHtml}
+        </div>
+        ${navHtml}
+      </div>
+    `;
+  } else if (currentSlide?.type === "video") {
     const ytId = currentSlide.youtubeId || extractYouTubeId(currentSlide.url);
     if (ytId) {
       const isVertical =
         post.isReel
           ? post.aspect !== "horizontal"
           : isYouTubeShortsUrl(currentSlide.url) || post.aspect === "vertical";
-      const embedUrl = buildInstagramYouTubeEmbedUrl(ytId);
       mediaHtml = `
         <div class="ig-post-media is-video is-yt-embed${isVertical ? "" : " is-landscape"}">
-          <iframe
-            data-ig-yt-embed="${escapeHtml(ytId)}"
-            src="${escapeHtml(embedUrl)}"
-            title="${escapeHtml(post.caption || post.account || "Instagram Video")}"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          ></iframe>
-          <div class="ig-yt-cover-mask" aria-hidden="true"></div>
-          ${buildMuteToggleBtnHtml()}
-          ${navHtml}
+          ${buildInstagramSlideInnerHtml(currentSlide, post, true)}
         </div>
       `;
     } else if (currentSlide.url) {
       mediaHtml = `
         <div class="ig-post-media is-video">
-          <video src="${escapeHtml(currentSlide.url)}" poster="${escapeHtml(currentSlide.thumbUrl || post.poster || post.thumb || "")}" playsinline muted autoplay loop></video>
-          ${buildMuteToggleBtnHtml()}
-          ${navHtml}
+          ${buildInstagramSlideInnerHtml(currentSlide, post, true)}
         </div>
       `;
     }
   } else if (currentSlide) {
     mediaHtml = `
       <div class="ig-post-media" data-ig-photo="${escapeHtml(post.id)}">
-        <img src="${escapeHtml(currentSlide.url)}" alt="${escapeHtml(post.caption || post.account)}" loading="lazy" />
-        ${navHtml}
+        ${buildInstagramSlideInnerHtml(currentSlide, post, true)}
       </div>
     `;
   }
@@ -500,14 +654,14 @@ function renderInstagramArticleHtml(post, state) {
   }
 
   return `
-    <article class="ig-post">
+    <article class="ig-post" data-ig-post-article="${escapeHtml(post.id)}">
       <div class="ig-post-header">
         <div class="ig-post-author">
           <div class="ig-author-avatar">
-            <img src="${escapeHtml(post.avatar || "/assets/instagram-profile.jpg")}" alt="" />
+            <img src="${escapeHtml(post.avatar || "/assets/instagram-profile.jpg")}" alt="" loading="lazy" decoding="async" />
           </div>
           <div class="ig-author-meta">
-            <span class="ig-author-name">${escapeHtml(post.account)}${verifiedSvg}</span>
+            <span class="ig-author-name">${escapeHtml(post.account)}</span>
             ${subMetaParts.join("")}
           </div>
         </div>
@@ -523,6 +677,145 @@ function renderInstagramArticleHtml(post, state) {
       </div>
     </article>
   `;
+}
+
+function syncActiveSlidePlayback(containerEl, activeIdx) {
+  if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
+  const slides = containerEl.querySelectorAll(".ig-carousel-slide");
+  if (slides.length > 0) {
+    slides.forEach((slideEl, i) => {
+      const videoEl = slideEl.querySelector("video");
+      const iframeEl = slideEl.querySelector("iframe[data-ig-yt-embed]");
+      const muteBtn = slideEl.querySelector("[data-ig-mute-toggle]");
+      if (i === activeIdx) {
+        if (videoEl) {
+          tryAutoplayVideoWithSound(videoEl, {
+            onMuteChange: (muted) => setMuteButtonState(muteBtn, muted),
+          });
+        }
+        if (iframeEl) {
+          sendYouTubeIframeCommand(iframeEl, "playVideo");
+        }
+      } else {
+        if (videoEl && typeof videoEl.pause === "function") videoEl.pause();
+        if (iframeEl) sendYouTubeIframeCommand(iframeEl, "pauseVideo");
+      }
+    });
+    return;
+  }
+
+  const singleVideo = containerEl.querySelector("video");
+  if (singleVideo) {
+    const muteBtn = containerEl.querySelector("[data-ig-mute-toggle]");
+    tryAutoplayVideoWithSound(singleVideo, {
+      onMuteChange: (muted) => setMuteButtonState(muteBtn, muted),
+    });
+  }
+}
+
+export function updateInstagramCarouselSlide(rootEl, postId, nextIdx) {
+  if (!rootEl || typeof rootEl.querySelector !== "function") return false;
+  const articleEl = Array.from(rootEl.querySelectorAll("[data-ig-post-article]")).find(
+    (el) => el.dataset?.igPostArticle === postId
+  );
+  if (!articleEl) return false;
+  const mediaEl = articleEl.querySelector("[data-ig-carousel]");
+  const trackEl = mediaEl?.querySelector(".ig-carousel-track");
+  if (!mediaEl || !trackEl) return false;
+
+  const total = Number(mediaEl.dataset?.igTotal) || 0;
+  if (total <= 1) return false;
+
+  const clamped = Math.max(0, Math.min(nextIdx, total - 1));
+  mediaEl.dataset.igIndex = String(clamped);
+  trackEl.style.transform = `translate3d(-${clamped * 100}%, 0, 0)`;
+
+  const counterEl = mediaEl.querySelector(".ig-media-counter");
+  if (counterEl) counterEl.textContent = `${clamped + 1}/${total}`;
+
+  const prevBtn = mediaEl.querySelector(".ig-carousel-nav.prev");
+  const nextBtn = mediaEl.querySelector(".ig-carousel-nav.next");
+  if (prevBtn) prevBtn.hidden = clamped <= 0;
+  if (nextBtn) nextBtn.hidden = clamped >= total - 1;
+
+  articleEl.querySelectorAll(".ig-dot").forEach((dot, i) => {
+    dot.classList.toggle("active", i === clamped);
+  });
+
+  syncActiveSlidePlayback(mediaEl, clamped);
+  return true;
+}
+
+function bindCarouselTouchSwipe(mediaEl, onStep) {
+  if (!mediaEl || typeof mediaEl.addEventListener !== "function") return;
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+
+  mediaEl.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    },
+    { passive: true }
+  );
+
+  mediaEl.addEventListener(
+    "touchend",
+    (e) => {
+      if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        onStep(dx < 0 ? 1 : -1);
+      }
+    },
+    { passive: true }
+  );
+}
+
+function hydrateInstagramPostMedia(rootEl, posts, state) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+  hydrateYouTubeEmbedCovers(rootEl);
+
+  for (const post of posts || []) {
+    const articleEl = Array.from(rootEl.querySelectorAll("[data-ig-post-article]")).find(
+      (el) => el.dataset?.igPostArticle === post.id
+    );
+    if (!articleEl) continue;
+
+    const mediaEl = articleEl.querySelector(".ig-post-media");
+    if (!mediaEl) continue;
+
+    const slides =
+      post.mediaItems?.length > 0
+        ? post.mediaItems
+        : (post.images || []).map((url) => ({ type: "image", url }));
+    const imageUrls = slides
+      .map((s) => (s?.type === "image" ? s.url : s?.thumbUrl || ""))
+      .filter(Boolean);
+    if (imageUrls.length > 0 && (slides.length > 1 || slides[0]?.type !== "video")) {
+      applyWidestMediaRatio(mediaEl, imageUrls);
+    }
+
+    const activeIdx = state.igCarouselIndex[post.id] || 0;
+    syncActiveSlidePlayback(mediaEl, activeIdx);
+
+    if (slides.length > 1 && mediaEl.dataset?.igCarousel) {
+      bindCarouselTouchSwipe(mediaEl, (delta) => {
+        const curr = state.igCarouselIndex[post.id] || 0;
+        const next = Math.max(0, Math.min(curr + delta, slides.length - 1));
+        if (next !== curr) {
+          state.igCarouselIndex[post.id] = next;
+          updateInstagramCarouselSlide(rootEl, post.id, next);
+        }
+      });
+    }
+  }
 }
 
 export function renderInstagramPostFeed(ctx, focusPostId) {
@@ -544,7 +837,7 @@ export function renderInstagramPostFeed(ctx, focusPostId) {
   els.grid.innerHTML = orderedPosts
     .map((post) => renderInstagramArticleHtml(post, state))
     .join("");
-  hydrateYouTubeEmbedCovers(els.grid);
+  hydrateInstagramPostMedia(els.grid, orderedPosts, state);
 }
 
 function buildIgHeaderHtml(highlights, activeSubTab) {
@@ -555,9 +848,9 @@ function buildIgHeaderHtml(highlights, activeSubTab) {
     .map(
       (h) => `
       <button type="button" class="ig-highlight-item" data-ig-highlight="${escapeHtml(h.id)}">
-        <span class="ig-highlight-ring">
+        <span class="ig-highlight-ring${h.isActive ? "" : " is-inactive"}">
           <span class="ig-highlight-inner">
-            <img src="${escapeHtml(h.cover)}" alt="${escapeHtml(h.label)}" />
+            <img src="${escapeHtml(h.cover)}" alt="${escapeHtml(h.label)}" loading="lazy" decoding="async" />
           </span>
         </span>
         <span class="ig-highlight-label">${escapeHtml(h.label)}</span>
@@ -595,35 +888,51 @@ export function renderInstagramView(ctx, { append = false } = {}) {
     return;
   }
 
-  // 1) 나비(🦋) 채널 화면: 스토리 아래 버튼으로 진입하며 Setlog과 동일한 채팅형 로그 + 역방향 무한스크롤 사용
+  // 1) 나비(🦋) 채널 화면: 배경 사진이 완전히 자리잡은 뒤 채팅형 로그 + 역방향 무한스크롤 렌더링
   if (state.igChannelOpen) {
     closeReelViewer(ctx, { syncUrl: false });
     updateInfiniteSentinel(false);
-    if (!append) {
+    const isChannelActive = () =>
+      state.activeTab === "sns" &&
+      state.selectedSnsPlatform === "instagram" &&
+      Boolean(state.igChannelOpen) &&
+      !state.selectedIgPostId &&
+      !state.selectedIgReelId;
+
+    const mountChannelChat = () => {
+      if (!isChannelActive()) return;
+      if (!append) {
+        els.grid.className = "setlog-view ig-channel-log";
+      }
+      renderChatLogView({
+        containerEl: els.grid,
+        scrollEl: els.waMain,
+        getGroups: () => getInstagramChannelGroups(ctx.getItemsForChannel("instagram")),
+        isActiveView: isChannelActive,
+        scope: "ig-channel",
+        clipBadge: "",
+        emptyText: "아직 🦋 채널에 등록된 기록이 없습니다.",
+        emptyEl: els.emptyState,
+        emptyDescEl: els.emptyDesc,
+        onCountChange: (count) => {
+          state.renderedCount = count;
+        },
+        pageSize: PAGE_SIZE,
+        stateRef: state,
+        append,
+      });
+    };
+
+    if (!append && !ctx.useUnifiedPageLoader && !igChannelBgReady && typeof Image !== "undefined") {
+      detachChatLogScroll();
       els.grid.className = "setlog-view ig-channel-log";
+      els.grid.innerHTML = "";
+      els.emptyState.hidden = true;
+      ensureChannelBgLoaded().then(mountChannelChat);
+      return;
     }
-    renderChatLogView({
-      containerEl: els.grid,
-      scrollEl: els.waMain,
-      getGroups: () => getInstagramChannelGroups(ctx.getItemsForChannel("instagram")),
-      isActiveView: () =>
-        state.activeTab === "sns" &&
-        state.selectedSnsPlatform === "instagram" &&
-        Boolean(state.igChannelOpen) &&
-        !state.selectedIgPostId &&
-        !state.selectedIgReelId,
-      scope: "ig-channel",
-      clipBadge: "",
-      emptyText: "아직 🦋 채널에 등록된 기록이 없습니다.",
-      emptyEl: els.emptyState,
-      emptyDescEl: els.emptyDesc,
-      onCountChange: (count) => {
-        state.renderedCount = count;
-      },
-      pageSize: PAGE_SIZE,
-      stateRef: state,
-      append,
-    });
+
+    mountChannelChat();
     return;
   }
 
@@ -642,16 +951,20 @@ export function renderInstagramView(ctx, { append = false } = {}) {
     const slice = reels.slice(start, end);
 
     const playSvg = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.02-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>`;
-    const cellsHtml = slice
-      .map(
-        (reel) => `
+    const renderReelCell = (reel) => {
+      const thumbHtml = reel.thumb
+        ? `<img src="${escapeHtml(reel.thumb)}" alt="${escapeHtml(reel.caption || "Reels")}" loading="lazy" decoding="async" />`
+        : reel.videoUrl && !reel.youtubeId
+          ? `<video src="${escapeHtml(reel.videoUrl)}#t=0.1" muted playsinline preload="metadata"></video>`
+          : "";
+      return `
         <article class="ig-reel-cell" data-ig-reel="${escapeHtml(reel.id)}" tabindex="0" role="button" aria-label="${escapeHtml(reel.caption || "Reels")}">
-          ${reel.thumb ? `<img src="${escapeHtml(reel.thumb)}" alt="${escapeHtml(reel.caption || "Reels")}" loading="lazy" />` : ""}
+          ${thumbHtml}
           <span class="ig-reel-play-badge" aria-hidden="true">${playSvg}</span>
         </article>
-      `
-      )
-      .join("");
+      `;
+    };
+    const cellsHtml = slice.map(renderReelCell).join("");
 
     if (append) {
       const gridEl = els.grid.querySelector(".ig-reels-grid");
@@ -661,14 +974,7 @@ export function renderInstagramView(ctx, { append = false } = {}) {
         );
         const deduped = slice
           .filter((r) => !existing.has(r.id))
-          .map(
-            (reel) => `
-            <article class="ig-reel-cell" data-ig-reel="${escapeHtml(reel.id)}" tabindex="0" role="button" aria-label="${escapeHtml(reel.caption || "Reels")}">
-              ${reel.thumb ? `<img src="${escapeHtml(reel.thumb)}" alt="${escapeHtml(reel.caption || "Reels")}" loading="lazy" />` : ""}
-              <span class="ig-reel-play-badge" aria-hidden="true">${playSvg}</span>
-            </article>
-          `
-          )
+          .map(renderReelCell)
           .join("");
         if (deduped) gridEl.insertAdjacentHTML("beforeend", deduped);
       }
@@ -725,7 +1031,7 @@ export function renderInstagramView(ctx, { append = false } = {}) {
 
     return `
       <article class="ig-grid-cell" data-ig-post="${escapeHtml(post.id)}" tabindex="0" role="button" aria-label="${escapeHtml(post.caption || post.date || post.account)}">
-        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(post.caption || post.date || post.account)}" loading="lazy" />
+        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(post.caption || post.date || post.account)}" loading="lazy" decoding="async" />
         ${indicator}
       </article>
     `;
@@ -768,12 +1074,109 @@ export function renderInstagramView(ctx, { append = false } = {}) {
 /* =========================================================
    Instagram Story Highlight Viewer (Video + Dynamic Progress + Prev/Next)
    ========================================================= */
+export const STORY_PRELOAD_RADIUS = 1;
+const storyPreloadCache = new Map();
+
+/**
+ * 현재 보고 있는 스토리(activeIndex)와 바로 앞/뒤(±radius) 인덱스 범위만 반환합니다.
+ */
+export function getStoryPreloadWindow(stories, activeIndex, radius = STORY_PRELOAD_RADIUS) {
+  if (!Array.isArray(stories) || stories.length === 0) return [];
+  const clamped = Math.max(0, Math.min(activeIndex, stories.length - 1));
+  const start = Math.max(0, clamped - radius);
+  const end = Math.min(stories.length - 1, clamped + radius);
+  const indices = [];
+  for (let i = start; i <= end; i += 1) {
+    indices.push(i);
+  }
+  return indices;
+}
+
+export function clearStoryPreloadCache() {
+  for (const img of storyPreloadCache.values()) {
+    try {
+      img.onload = null;
+      img.onerror = null;
+      img.src = "";
+    } catch {
+      // ignore
+    }
+  }
+  storyPreloadCache.clear();
+}
+
+/**
+ * 현재 스토리와 바로 앞/뒤 스토리(±1)의 이미지/포스터만 선로딩하고
+ * 범위를 벗어난 리소스는 즉시 해제해 iOS Safari 메모리 누적 및 버벅임을 방지합니다.
+ * (영상 이웃 슬라이드는 하드웨어 디코더 점유를 막기 위해 poster 이미지만 선로딩)
+ */
+export function syncStoryPreloadWindow(
+  stories,
+  activeIndex,
+  { ImageCtor = typeof Image !== "undefined" ? Image : null, radius = STORY_PRELOAD_RADIUS } = {}
+) {
+  const windowIndices = getStoryPreloadWindow(stories, activeIndex, radius);
+  const keepUrls = new Set();
+
+  for (const i of windowIndices) {
+    const slide = stories[i];
+    if (!slide) continue;
+    const url =
+      slide.type === "video"
+        ? slide.poster || ""
+        : slide.image || slide.poster || "";
+    if (url) keepUrls.add(url);
+  }
+
+  for (const [url, img] of storyPreloadCache.entries()) {
+    if (!keepUrls.has(url)) {
+      try {
+        img.onload = null;
+        img.onerror = null;
+        img.src = "";
+      } catch {
+        // ignore
+      }
+      storyPreloadCache.delete(url);
+    }
+  }
+
+  if (!ImageCtor) return Array.from(keepUrls);
+
+  for (const i of windowIndices) {
+    if (i === activeIndex) continue;
+    const slide = stories[i];
+    if (!slide) continue;
+    const url =
+      slide.type === "video"
+        ? slide.poster || ""
+        : slide.image || slide.poster || "";
+    if (!url || storyPreloadCache.has(url)) continue;
+    try {
+      const img = new ImageCtor();
+      img.decoding = "async";
+      img.src = url;
+      storyPreloadCache.set(url, img);
+    } catch {
+      // ignore preload error
+    }
+  }
+
+  return Array.from(keepUrls);
+}
+
 function stopStoryTimers(els) {
   if (storyProgressRaf) {
     cancelAnimationFrame(storyProgressRaf);
     storyProgressRaf = null;
   }
-  if (els.storyVideo) {
+  if (storyHoldTimer) {
+    clearTimeout(storyHoldTimer);
+    storyHoldTimer = null;
+  }
+  storyPaused = false;
+  storyElapsedBeforePause = 0;
+  if (els?.storyVideo) {
     els.storyVideo.onended = null;
     els.storyVideo.pause();
   }
@@ -786,6 +1189,29 @@ function updateStoryMuteIcon(els) {
     "aria-label",
     els.storyVideo.muted ? "소리 켜기" : "소리 끄기"
   );
+}
+
+function pauseStoryPlayback(ctx) {
+  const { els } = ctx;
+  if (storyPaused || els?.storyModal?.hidden) return;
+  storyPaused = true;
+  if (els.storyVideo && !els.storyVideo.hidden) {
+    els.storyVideo.pause();
+  } else {
+    storyElapsedBeforePause = Math.max(0, performance.now() - storyStartTs);
+  }
+}
+
+function resumeStoryPlayback(ctx) {
+  const { els } = ctx;
+  if (!storyPaused || els?.storyModal?.hidden) return;
+  storyPaused = false;
+  if (els.storyVideo && !els.storyVideo.hidden) {
+    const p = els.storyVideo.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } else {
+    storyStartTs = performance.now() - storyElapsedBeforePause;
+  }
 }
 
 export function stepStoryHighlight(ctx, delta) {
@@ -803,6 +1229,7 @@ export function stepStoryHighlight(ctx, delta) {
     closeStoryHighlight(ctx);
     return;
   }
+
   state.storyIndex = nextIdx;
   renderStory(ctx);
 }
@@ -818,12 +1245,36 @@ export function renderStory(ctx) {
   state.storyIndex = idx;
   const s = h.stories[idx];
 
-  els.storyBars.innerHTML = h.stories
-    .map(
-      (_, i) =>
-        `<span class="story-bar ${i < idx ? "done" : i === idx ? "active" : ""}"><span class="story-bar-fill" style="width:${i < idx ? "100%" : "0%"}"></span></span>`
-    )
-    .join("");
+  const totalStories = h.stories.length;
+  els.storyBars.classList?.toggle("is-dense", totalStories > 25 && totalStories <= 50);
+  els.storyBars.classList?.toggle("is-ultra-dense", totalStories > 50);
+
+  const highlightKey = String(h.id || "");
+  const existingBars =
+    els.storyBars.dataset?.highlightId === highlightKey
+      ? els.storyBars.querySelectorAll(".story-bar")
+      : [];
+
+  if (existingBars.length === totalStories && totalStories > 0) {
+    existingBars.forEach((barEl, i) => {
+      barEl.classList?.toggle("done", i < idx);
+      barEl.classList?.toggle("active", i === idx);
+      const fillEl = barEl.querySelector?.(".story-bar-fill");
+      if (fillEl?.style) {
+        fillEl.style.width = i < idx ? "100%" : "0%";
+      }
+    });
+  } else {
+    els.storyBars.innerHTML = h.stories
+      .map(
+        (_, i) =>
+          `<span class="story-bar ${i < idx ? "done" : i === idx ? "active" : ""}"><span class="story-bar-fill" style="width:${i < idx ? "100%" : "0%"}"></span></span>`
+      )
+      .join("");
+    if (els.storyBars.dataset) {
+      els.storyBars.dataset.highlightId = highlightKey;
+    }
+  }
 
   els.storyAvatar.src = h.cover || s.poster || s.image || "/assets/instagram-profile.jpg";
   els.storyTitle.textContent = `${h.label}`;
@@ -842,10 +1293,8 @@ export function renderStory(ctx) {
   els.storyCaption.textContent = s.caption || "";
   els.storyCaption.hidden = !s.caption;
 
-  const showPrev = idx > 0;
-  if (els.storyPrev) els.storyPrev.hidden = !showPrev;
-  if (els.storyPrevBtn) els.storyPrevBtn.hidden = !showPrev;
-  if (els.storyNextBtn) els.storyNextBtn.hidden = false;
+  if (els.storyPrev) els.storyPrev.hidden = false;
+  if (els.storyNext) els.storyNext.hidden = false;
 
   const activeFill = els.storyBars.querySelectorAll(".story-bar-fill")[idx];
   const isVideo = s.type === "video" && Boolean(s.videoUrl);
@@ -854,6 +1303,7 @@ export function renderStory(ctx) {
     els.storyImg.hidden = true;
     els.storyImg.src = "";
     els.storyVideo.hidden = false;
+    els.storyVideo.preload = "auto";
     els.storyVideo.poster = s.poster || "";
     els.storyVideo.src = s.videoUrl;
     els.storyVideo.currentTime = 0;
@@ -872,9 +1322,10 @@ export function renderStory(ctx) {
         els.storyVideo.play().catch(() => {});
       });
     }
+    ctx.syncVideoWakeLock?.();
 
     els.storyVideo.onended = () => {
-      if (state.storyHighlight === h && state.storyIndex === idx) {
+      if (state.storyHighlight === h && state.storyIndex === idx && !storyPaused) {
         stepStoryHighlight(ctx, 1);
       }
     };
@@ -883,15 +1334,19 @@ export function renderStory(ctx) {
       if (els.storyModal.hidden || state.storyHighlight !== h || state.storyIndex !== idx) {
         return;
       }
-      const dur = els.storyVideo.duration;
-      const cur = els.storyVideo.currentTime || 0;
-      if (activeFill && Number.isFinite(dur) && dur > 0) {
-        const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
-        activeFill.style.width = `${pct}%`;
+      if (!storyPaused) {
+        const dur = els.storyVideo.duration;
+        const cur = els.storyVideo.currentTime || 0;
+        if (activeFill && Number.isFinite(dur) && dur > 0) {
+          const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+          activeFill.style.width = `${pct}%`;
+        }
       }
       storyProgressRaf = requestAnimationFrame(tickVideo);
     };
-    storyProgressRaf = requestAnimationFrame(tickVideo);
+    if (typeof requestAnimationFrame === "function") {
+      storyProgressRaf = requestAnimationFrame(tickVideo);
+    }
   } else {
     if (els.storyVideo) {
       els.storyVideo.hidden = true;
@@ -900,27 +1355,37 @@ export function renderStory(ctx) {
     }
     if (els.storyMuteBtn) els.storyMuteBtn.hidden = true;
     els.storyImg.hidden = false;
+    els.storyImg.decoding = "async";
+    els.storyImg.loading = "eager";
     els.storyImg.src = s.image || s.poster || "";
     els.storyImg.alt = s.caption || h.label;
+    ctx.syncVideoWakeLock?.();
 
     storyStartTs = performance.now();
     const tickPhoto = (now) => {
       if (els.storyModal.hidden || state.storyHighlight !== h || state.storyIndex !== idx) {
         return;
       }
-      const elapsed = now - storyStartTs;
-      const pct = Math.min(100, (elapsed / STORY_PHOTO_DURATION_MS) * 100);
-      if (activeFill) {
-        activeFill.style.width = `${pct}%`;
-      }
-      if (elapsed >= STORY_PHOTO_DURATION_MS) {
-        stepStoryHighlight(ctx, 1);
-        return;
+      if (!storyPaused) {
+        const elapsed = now - storyStartTs;
+        const pct = Math.min(100, (elapsed / STORY_PHOTO_DURATION_MS) * 100);
+        if (activeFill) {
+          activeFill.style.width = `${pct}%`;
+        }
+        if (elapsed >= STORY_PHOTO_DURATION_MS) {
+          stepStoryHighlight(ctx, 1);
+          return;
+        }
       }
       storyProgressRaf = requestAnimationFrame(tickPhoto);
     };
-    storyProgressRaf = requestAnimationFrame(tickPhoto);
+    if (typeof requestAnimationFrame === "function") {
+      storyProgressRaf = requestAnimationFrame(tickPhoto);
+    }
   }
+
+  // 현재 스토리 기준 바로 앞/뒤(±1)만 선로딩하고 나머지 범위는 메모리 해제
+  syncStoryPreloadWindow(h.stories, idx);
 }
 
 export function openStoryHighlight(ctx, highlightId) {
@@ -936,13 +1401,18 @@ export function openStoryHighlight(ctx, highlightId) {
 
 export function closeStoryHighlight(ctx) {
   stopStoryTimers(ctx.els);
+  clearStoryPreloadCache();
   ctx.els.storyModal.hidden = true;
   ctx.els.storyImg.src = "";
   if (ctx.els.storyVideo) {
     ctx.els.storyVideo.removeAttribute("src");
     ctx.els.storyVideo.load();
   }
+  if (ctx.els.storyBars?.dataset) {
+    delete ctx.els.storyBars.dataset.highlightId;
+  }
   ctx.state.storyHighlight = null;
+  ctx.syncVideoWakeLock?.();
 }
 
 /* =========================================================
@@ -953,22 +1423,28 @@ export function openReelViewer(ctx, reel) {
   if (!reel || !els?.reelsModal) return;
 
   const ytId = reel.youtubeId || extractYouTubeId(reel.videoUrl);
+  if (els.reelsMuteBtn) {
+    setMuteButtonState(els.reelsMuteBtn, false);
+    els.reelsMuteBtn.hidden = !ytId && !reel.videoUrl;
+  }
+
   if (els.reelsStage) {
     if (ytId) {
-      const embedUrl = buildInstagramYouTubeEmbedUrl(ytId);
+      const embedUrl = buildInstagramYouTubeEmbedUrl(ytId, { muted: false });
       els.reelsStage.innerHTML = `
         <iframe
           data-ig-yt-embed="${escapeHtml(ytId)}"
           src="${escapeHtml(embedUrl)}"
           title="${escapeHtml(reel.caption || reel.account || "Instagram Reel")}"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          referrerpolicy="strict-origin-when-cross-origin"
         ></iframe>
         <div class="ig-yt-cover-mask" aria-hidden="true"></div>
       `;
-      hydrateYouTubeEmbedCovers(els.reelsStage);
+      hydrateYouTubeEmbedCovers(els.reelsStage, els.reelsMuteBtn);
     } else if (reel.videoUrl) {
       els.reelsStage.innerHTML = `
-        <video src="${escapeHtml(reel.videoUrl)}" poster="${escapeHtml(reel.thumb || "")}" playsinline muted autoplay loop></video>
+        <video src="${escapeHtml(reel.videoUrl)}" poster="${escapeHtml(reel.thumb || "")}" playsinline webkit-playsinline autoplay loop preload="auto"></video>
       `;
     } else {
       els.reelsStage.innerHTML = "";
@@ -989,15 +1465,17 @@ export function openReelViewer(ctx, reel) {
       els.reelsMusic.hidden = true;
     }
   }
-  if (els.reelsMuteBtn) {
-    els.reelsMuteBtn.dataset.muted = "true";
-    els.reelsMuteBtn.innerHTML = VOLUME_OFF_SVG;
-    els.reelsMuteBtn.setAttribute("aria-label", "소리 켜기");
-    els.reelsMuteBtn.setAttribute("aria-pressed", "true");
-    els.reelsMuteBtn.hidden = !ytId && !reel.videoUrl;
-  }
 
   els.reelsModal.hidden = false;
+
+  if (!ytId && reel.videoUrl && els.reelsStage?.querySelector) {
+    const videoEl = els.reelsStage.querySelector("video");
+    if (videoEl) {
+      tryAutoplayVideoWithSound(videoEl, {
+        onMuteChange: (muted) => setMuteButtonState(els.reelsMuteBtn, muted),
+      });
+    }
+  }
 }
 
 export function closeReelViewer(ctx, { syncUrl = true } = {}) {
@@ -1014,6 +1492,7 @@ export function closeReelViewer(ctx, { syncUrl = true } = {}) {
       syncUrlPath("push");
     }
   }
+  ctx.syncVideoWakeLock?.();
 }
 
 export function handleInstagramInteraction(ctx, target) {
@@ -1029,25 +1508,34 @@ export function handleInstagramInteraction(ctx, target) {
     openModal,
   } = ctx;
 
-  // 0) 스토리 아래 🦋 채널 버튼 클릭 -> 채널 채팅 화면 진입
+  // 0) 스토리 아래 🦋 채널 버튼 클릭 -> 배경 사진이 완전히 자리잡은 뒤 채팅 화면 렌더링
   const openChannelBtn = target.closest("[data-ig-open-channel]");
   if (openChannelBtn) {
+    detachChatLogScroll();
     state.igChannelOpen = true;
     state.selectedIgPostId = null;
     state.selectedIgReelId = null;
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    runWithTransition(() => {
-      renderGrid();
-    }, 180);
+    ctx.els.grid.className = "setlog-view ig-channel-log";
+    ctx.els.grid.innerHTML = "";
+    ctx.els.emptyState.hidden = true;
+    ensureChannelBgLoaded().then(() => {
+      if (state.igChannelOpen && !state.selectedIgPostId && !state.selectedIgReelId) {
+        renderGrid();
+      }
+    });
     return true;
   }
 
   // 0-1) 포스트/릴스 영상 하단 음소거 토글 버튼
   const muteBtn = target.closest("[data-ig-mute-toggle]");
   if (muteBtn) {
-    toggleMediaMuteInContainer(muteBtn.closest(".ig-post-media"), muteBtn);
+    toggleMediaMuteInContainer(
+      muteBtn.closest(".ig-carousel-slide, .ig-post-media"),
+      muteBtn
+    );
     return true;
   }
 
@@ -1099,7 +1587,7 @@ export function handleInstagramInteraction(ctx, target) {
     return true;
   }
 
-  // 5) 상세 피드 캐러셀 이전/다음
+  // 5) 상세 피드 캐러셀 이전/다음 (전체 리렌더 없이 부드럽게 슬라이드만 전환)
   const igSlideBtn = target.closest("[data-ig-slide]");
   if (igSlideBtn) {
     const postId = igSlideBtn.dataset.igSlidePost;
@@ -1113,13 +1601,15 @@ export function handleInstagramInteraction(ctx, target) {
       const next = Math.max(0, Math.min(curr + delta, total - 1));
       if (next !== curr) {
         state.igCarouselIndex[postId] = next;
-        renderInstagramView(ctx);
+        if (!updateInstagramCarouselSlide(ctx.els?.grid, postId, next)) {
+          renderInstagramView(ctx);
+        }
       }
     }
     return true;
   }
 
-  // 6) 피드 그리드 셀 클릭 -> 날짜 기반 고유 URL(/sns/instagram/{date})로 이동
+  // 6) 피드 그리드 셀 클릭 -> 사용자 탭 제스처를 유지한 채 즉시 렌더링해 영상 소리 켜진 자동재생 보장
   const igCell = target.closest("[data-ig-post]");
   if (igCell) {
     state.selectedIgPostId = igCell.dataset.igPost;
@@ -1127,9 +1617,7 @@ export function handleInstagramInteraction(ctx, target) {
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    runWithTransition(() => {
-      renderGrid();
-    }, 180);
+    renderGrid();
     return true;
   }
 
@@ -1142,10 +1630,41 @@ export function bindInstagramEvents(ctx) {
   els.storyModal?.addEventListener("click", (e) => {
     if (e.target === els.storyModal) closeStoryHighlight(ctx);
   });
-  els.storyPrev?.addEventListener("click", () => stepStoryHighlight(ctx, -1));
-  els.storyNext?.addEventListener("click", () => stepStoryHighlight(ctx, 1));
-  els.storyPrevBtn?.addEventListener("click", () => stepStoryHighlight(ctx, -1));
-  els.storyNextBtn?.addEventListener("click", () => stepStoryHighlight(ctx, 1));
+  const bindStoryTapZone = (tapEl, delta) => {
+    if (!tapEl) return;
+    const cancelHold = () => {
+      if (storyHoldTimer) {
+        clearTimeout(storyHoldTimer);
+        storyHoldTimer = null;
+      }
+      if (storyPaused) {
+        storySuppressNextClick = true;
+        resumeStoryPlayback(ctx);
+      }
+    };
+
+    tapEl.addEventListener("pointerdown", () => {
+      storySuppressNextClick = false;
+      if (storyHoldTimer) clearTimeout(storyHoldTimer);
+      storyHoldTimer = setTimeout(() => {
+        storyHoldTimer = null;
+        pauseStoryPlayback(ctx);
+      }, STORY_HOLD_PAUSE_DELAY_MS);
+    });
+    tapEl.addEventListener("pointerup", cancelHold);
+    tapEl.addEventListener("pointercancel", cancelHold);
+    tapEl.addEventListener("pointerleave", cancelHold);
+    tapEl.addEventListener("click", () => {
+      if (storySuppressNextClick) {
+        storySuppressNextClick = false;
+        return;
+      }
+      stepStoryHighlight(ctx, delta);
+    });
+  };
+
+  bindStoryTapZone(els.storyPrev, -1);
+  bindStoryTapZone(els.storyNext, 1);
   els.storyMuteBtn?.addEventListener("click", () => {
     if (!els.storyVideo) return;
     els.storyVideo.muted = !els.storyVideo.muted;

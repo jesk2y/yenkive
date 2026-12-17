@@ -81,32 +81,61 @@ export default async function handler(req, res) {
     let originalBuffer = buffer;
     let thumbBuffer = null;
     let finalContentType = mime;
+    let finalFilename = filename;
     let coverUrl = "";
 
     if (isImage) {
-      // Convert PNG to JPEG or optimize with sharp
-      const image = sharp(buffer).rotate();
-      const metadata = await image.metadata();
+      const isGif = mime === "image/gif" || /\.gif$/i.test(filename);
+      const isPng = mime === "image/png" || /\.png$/i.test(filename);
 
-      if (mime === "image/png") {
-        originalBuffer = await image.jpeg({ quality: 94 }).toBuffer();
-        finalContentType = "image/jpeg";
-      } else {
-        originalBuffer = await image.toBuffer();
+      if (!isGif) {
+        const rawMeta = await sharp(buffer).metadata();
+        const isRotated90 = [5, 6, 7, 8].includes(rawMeta.orientation);
+        const effectiveWidth = isRotated90 ? rawMeta.height : rawMeta.width;
+        const needsResize = Boolean(effectiveWidth && effectiveWidth > 800);
+        let pipeline = sharp(buffer).rotate();
+        if (needsResize) {
+          pipeline = pipeline.resize({ width: 800, withoutEnlargement: true });
+        }
+
+        if (isPng) {
+          originalBuffer = await pipeline
+            .flatten({ background: "#ffffff" })
+            .jpeg({ quality: 90 })
+            .toBuffer();
+          finalContentType = "image/jpeg";
+          finalFilename = /\.png$/i.test(filename)
+            ? filename.replace(/\.png$/i, ".jpg")
+            : `${filename}.jpg`;
+        } else if (needsResize) {
+          if (mime === "image/webp") {
+            originalBuffer = await pipeline.webp({ quality: 90 }).toBuffer();
+          } else {
+            originalBuffer = await pipeline.jpeg({ quality: 90 }).toBuffer();
+            finalContentType = "image/jpeg";
+          }
+        } else {
+          originalBuffer = await pipeline.toBuffer();
+        }
       }
 
       // Generate thumbnail (max 600x600)
       thumbBuffer = await sharp(buffer)
         .rotate()
         .resize(600, 600, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" })
         .jpeg({ quality: 82 })
         .toBuffer();
     } else if (isAudio) {
       const extracted = extractAudioCoverBuffer(buffer);
       if (extracted) {
         try {
-          const img = sharp(extracted.buffer).rotate();
-          const coverBuf = await img.jpeg({ quality: 90 }).toBuffer();
+          const coverBuf = await sharp(extracted.buffer)
+            .rotate()
+            .resize({ width: 800, withoutEnlargement: true })
+            .flatten({ background: "#ffffff" })
+            .jpeg({ quality: 90 })
+            .toBuffer();
           const coverKey = buildMediaKey(filename + "_cover.jpg", "image/jpeg");
           if (shouldUseLocalStorage()) {
             coverUrl = await saveLocalFile(coverKey, coverBuf);
@@ -118,7 +147,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const baseKey = buildMediaKey(filename, finalContentType);
+    const baseKey = buildMediaKey(finalFilename, finalContentType);
     const ext = path.extname(baseKey);
     const thumbKey = baseKey.replace(new RegExp(`${ext}$`, "i"), `_thumb${ext}`);
 

@@ -24,13 +24,6 @@ export const VIDEO_SECTIONS = {
     categoryMatches: ["mv", "music video", "뮤비", "뮤직비디오"],
     samples: [],
   },
-  etc: {
-    id: "etc",
-    label: "etc",
-    vertical: false,
-    categoryMatches: ["etc", "기타", "방송·직캠", "behind", "vlog"],
-    samples: [],
-  },
 };
 
 const VIDEO_PLAY_SVG = `<svg class="live-play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.02-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>`;
@@ -56,7 +49,9 @@ const VIDEO_LAYOUTS = {
 };
 
 export function getVideoSectionsList(menus) {
-  const subs = menus?.submenus?.videos || [];
+  const subs = (menus?.submenus?.videos || []).filter(
+    (sub) => sub && String(sub.id || "").toLowerCase() !== "etc"
+  );
   return subs.map((sub) => {
     const base = VIDEO_SECTIONS[sub.id];
     const matches = new Set([
@@ -167,7 +162,7 @@ function renderVideoCardHtml(doc, layout, unlockedVideoIds) {
     ? `<div class="${layout.metaClass}"><span class="${layout.subClass}">${escapeHtml(metaText)}</span></div>`
     : "";
   const image = cover
-    ? `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" />`
+    ? `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" decoding="async" />`
     : "";
 
   return `
@@ -192,12 +187,13 @@ export function renderVideosView(ctx, { append = false } = {}) {
     state.menus,
     state.videoSubTab
   );
-  videos.sort((a, b) => {
-    const da = String(a.data?.date || "");
-    const db = String(b.data?.date || "");
-    const cmp = da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
-    return state.videoSort === "desc" ? -cmp : cmp;
-  });
+  if (state.videoSort === "asc") {
+    videos.sort((a, b) => {
+      const da = String(a.data?.date || "");
+      const db = String(b.data?.date || "");
+      return da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
+    });
+  }
 
   if (videos.length === 0) {
     els.grid.className = "videos-empty-wrap";
@@ -269,12 +265,13 @@ export function playVideoCardInline(ctx, card, doc) {
   thumb.dataset.restoreHtml = thumb.innerHTML;
 
   if (ytId) {
-    const embedUrl = `${getYouTubeEmbedUrl(ytId)}&autoplay=1&playsinline=1`;
+    const embedUrl = `${getYouTubeEmbedUrl(ytId)}&autoplay=1`;
     thumb.innerHTML = `
       <iframe
         src="${escapeHtml(embedUrl)}"
         title="${escapeHtml(d.title || "YouTube Video")}"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        referrerpolicy="strict-origin-when-cross-origin"
         allowfullscreen
       ></iframe>
     `;

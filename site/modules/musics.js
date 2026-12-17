@@ -18,6 +18,25 @@ const SC_PAUSE_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="
 const musicBlobCache = new Map();
 let lastActiveLyricIdx = -1;
 let lyricScrollRaf = null;
+let cachedLyricsKey = "";
+let cachedLyricsLines = [];
+
+function getCachedParsedLyrics(activeTrack) {
+  const key = `${activeTrack.id}|${activeTrack.syncData?.length || 0}|${activeTrack.description || ""}`;
+  if (key !== cachedLyricsKey) {
+    cachedLyricsKey = key;
+    cachedLyricsLines = parseLyrics(activeTrack);
+  }
+  return cachedLyricsLines;
+}
+
+function setPlayPauseIcon(btn, isPlaying) {
+  if (!btn) return;
+  const nextState = isPlaying ? "pause" : "play";
+  if (btn.dataset?.playState === nextState && btn.innerHTML) return;
+  if (btn.dataset) btn.dataset.playState = nextState;
+  btn.innerHTML = isPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG;
+}
 
 export function formatAudioTime(sec) {
   const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
@@ -196,6 +215,26 @@ function smoothScrollLyricsTo(container, targetTop, duration = 360) {
   lyricScrollRaf = requestAnimationFrame(step);
 }
 
+function applyActiveLyricLine(els, activeIdx, { scroll = true } = {}) {
+  const lineEls = els.scLyricsBody?.querySelectorAll?.(".sc-lyric-line") || [];
+  if (lineEls.length === 0) {
+    lastActiveLyricIdx = -1;
+    return;
+  }
+
+  lastActiveLyricIdx = activeIdx;
+  lineEls.forEach((el, idx) => {
+    const isActive = activeIdx >= 0 && idx === activeIdx;
+    el.classList.toggle("active", isActive);
+    if (isActive && scroll && els.scLyricsBody) {
+      const container = els.scLyricsBody;
+      const targetTop =
+        el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+      smoothScrollLyricsTo(container, targetTop, 360);
+    }
+  });
+}
+
 export function renderLyricsSheet(ctx) {
   const { state, els } = ctx;
   const tracks = getMusicTracks(ctx.getItemsForChannel("musics"), ctx.PROFILE_AVATAR);
@@ -209,7 +248,7 @@ export function renderLyricsSheet(ctx) {
   els.scLyricsTitle.textContent = activeTrack.title;
   els.scLyricsArtist.textContent = activeTrack.date || "";
 
-  const parsed = parseLyrics(activeTrack);
+  const parsed = getCachedParsedLyrics(activeTrack);
   const lines = parsed.length > 0 ? parsed : [{ time: 0, text: "등록된 가사가 없습니다." }];
 
   els.scLyricsBody.innerHTML = `
@@ -246,9 +285,9 @@ export function syncLyricsProgress(ctx) {
   els.scLyricsCurTime.textContent = formatAudioTime(cur);
   els.scLyricsDurTime.textContent = formatAudioTime(dur);
   els.scLyricsProgressFill.style.width = `${Math.min(100, Math.max(0, dur > 0 ? (cur / dur) * 100 : 0))}%`;
-  els.scLyricsToggle.innerHTML = state.musicPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG;
+  setPlayPauseIcon(els.scLyricsToggle, state.musicPlaying);
 
-  const parsed = parseLyrics(activeTrack);
+  const parsed = getCachedParsedLyrics(activeTrack);
   const lineEls = els.scLyricsBody.querySelectorAll(".sc-lyric-line");
   if (lineEls.length > 0 && parsed.length > 0) {
     let activeIdx = parsed.findIndex((item, idx) => {
@@ -260,17 +299,7 @@ export function syncLyricsProgress(ctx) {
     }
 
     if (activeIdx !== lastActiveLyricIdx) {
-      lastActiveLyricIdx = activeIdx;
-      lineEls.forEach((el, idx) => {
-        const isActive = activeIdx >= 0 && idx === activeIdx;
-        el.classList.toggle("active", isActive);
-        if (isActive && els.scLyricsBody) {
-          const container = els.scLyricsBody;
-          const targetTop =
-            el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
-          smoothScrollLyricsTo(container, targetTop, 360);
-        }
-      });
+      applyActiveLyricLine(els, activeIdx, { scroll: true });
     }
   }
 }
@@ -294,15 +323,19 @@ export function syncMusicUI(ctx) {
 
   if (activeTrack) {
     els.scMiniPlayer.hidden = false;
-    els.scMiniCoverImg.src = activeTrack.cover;
-    els.scMiniTitle.textContent = activeTrack.title;
+    if (els.scMiniCoverImg.getAttribute("src") !== activeTrack.cover) {
+      els.scMiniCoverImg.src = activeTrack.cover;
+    }
+    if (els.scMiniTitle.textContent !== activeTrack.title) {
+      els.scMiniTitle.textContent = activeTrack.title;
+    }
     const dur =
       Number.isFinite(els.scAudio.duration) && els.scAudio.duration > 0
         ? els.scAudio.duration
         : activeTrack.durationSec;
     const cur = els.scAudio.currentTime || 0;
     els.scMiniSub.textContent = `${formatAudioTime(cur)} / ${formatAudioTime(dur)}`;
-    els.scMiniToggle.innerHTML = state.musicPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG;
+    setPlayPauseIcon(els.scMiniToggle, state.musicPlaying);
     els.scMiniProgressFill.style.width = `${Math.min(100, Math.max(0, state.musicProgress * 100))}%`;
   } else {
     els.scMiniPlayer.hidden = true;
@@ -314,19 +347,16 @@ export function syncMusicUI(ctx) {
   if (state.activeTab !== "musics") return;
 
   const heroBtn = document.getElementById("sc-hero-play-btn");
-  if (heroBtn) {
-    heroBtn.innerHTML = state.musicPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG;
-  }
+  setPlayPauseIcon(heroBtn, state.musicPlaying);
 
+  const trackById = new Map(tracks.map((t) => [t.id, t]));
   els.grid.querySelectorAll(".sc-track-card").forEach((card) => {
     const id = card.dataset.musicId;
     const isCurrent = id === state.currentMusicId;
     card.classList.toggle("is-active", isCurrent);
 
     const btn = card.querySelector(".sc-play-btn");
-    if (btn) {
-      btn.innerHTML = isCurrent && state.musicPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG;
-    }
+    setPlayPauseIcon(btn, isCurrent && state.musicPlaying);
 
     const bars = card.querySelectorAll(".sc-wave-bar");
     const filledCount = isCurrent
@@ -338,8 +368,11 @@ export function syncMusicUI(ctx) {
 
     const timeEl = card.querySelector(".sc-track-time");
     if (timeEl) {
-      const track = tracks.find((t) => t.id === id);
-      timeEl.textContent = formatAudioTime(track?.durationSec || 180);
+      const track = trackById.get(id);
+      const nextTime = formatAudioTime(track?.durationSec || 180);
+      if (timeEl.textContent !== nextTime) {
+        timeEl.textContent = nextTime;
+      }
     }
   });
 }
@@ -362,6 +395,7 @@ export function playMusicTrack(ctx, trackId, seekRatio = null) {
       state.musicPlaying = true;
     }
     syncMusicUI(ctx);
+    ctx.syncVideoWakeLock?.();
     return;
   }
 
@@ -385,6 +419,7 @@ export function playMusicTrack(ctx, trackId, seekRatio = null) {
     if (p && typeof p.catch === "function") p.catch(() => {});
     state.musicPlaying = true;
     syncMusicUI(ctx);
+    ctx.syncVideoWakeLock?.();
   };
 
   if (seekRatio !== null && els.scAudio.readyState < 1) {
@@ -410,6 +445,7 @@ export function stopMusicPlayer(ctx) {
   state.musicPlaying = false;
   state.musicProgress = 0;
   syncMusicUI(ctx);
+  ctx.syncVideoWakeLock?.();
 }
 
 export function renderMusicsView(ctx, { append = false } = {}) {
@@ -447,7 +483,7 @@ export function renderMusicsView(ctx, { append = false } = {}) {
       return `
         <article class="sc-track-card ${isCurrent ? "is-active" : ""}" data-music-id="${escapeHtml(track.id)}">
           <div class="sc-track-cover-wrap" data-music-play="${escapeHtml(track.id)}" tabindex="0" role="button" aria-label="${escapeHtml(track.title)} 재생">
-            <img src="${escapeHtml(track.cover)}" alt="${escapeHtml(track.title)}" loading="lazy" />
+            <img src="${escapeHtml(track.cover)}" alt="${escapeHtml(track.title)}" loading="lazy" decoding="async" />
             <div class="sc-play-overlay">
               <button type="button" class="sc-play-btn" data-music-play="${escapeHtml(track.id)}" aria-label="${escapeHtml(track.title)} 재생">
                 ${isCurrent && state.musicPlaying ? SC_PAUSE_SVG : SC_PLAY_SVG}
@@ -490,7 +526,7 @@ export function renderMusicsView(ctx, { append = false } = {}) {
   els.grid.innerHTML = `
     <div class="sc-hero">
       <div class="sc-hero-cover">
-        <img src="${escapeHtml(active.cover)}" alt="" />
+        <img src="${escapeHtml(active.cover)}" alt="" decoding="async" />
       </div>
       <div class="sc-hero-info">
         <h2 class="sc-hero-title">Playlist</h2>
@@ -577,8 +613,35 @@ export function bindMusicEvents(ctx) {
         ? els.scAudio.duration
         : track?.durationSec || 180;
 
-    const ratio = dur > 0 ? Math.max(0, Math.min(0.999, targetSec / dur)) : 0;
+    const clickedIdx = Number(lineEl.dataset.lyricIdx);
+    const parsed = track ? getCachedParsedLyrics(track) : [];
+    const nextTime =
+      Number.isInteger(clickedIdx) && clickedIdx >= 0
+        ? parsed[clickedIdx + 1]?.time ?? Infinity
+        : Infinity;
+
+    const seekSec =
+      nextTime > targetSec + 0.02
+        ? Math.min(dur > 0.05 ? dur - 0.05 : targetSec, targetSec + 0.01)
+        : targetSec;
+
+    const ratio = dur > 0 ? Math.max(0, Math.min(0.999, seekSec / dur)) : 0;
+    if (Number.isInteger(clickedIdx) && clickedIdx >= 0) {
+      applyActiveLyricLine(els, clickedIdx, { scroll: true });
+    }
     playMusicTrack(ctx, state.currentMusicId, ratio);
+
+    if (typeof lineEl.blur === "function") {
+      lineEl.blur();
+    }
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement &&
+      document.activeElement !== document.body &&
+      (document.activeElement === lineEl || els.scLyricsBody?.contains?.(document.activeElement))
+    ) {
+      document.activeElement.blur?.();
+    }
   });
 
   els.scMiniToggle?.addEventListener("click", () => {
@@ -611,11 +674,13 @@ export function bindMusicEvents(ctx) {
       state.musicPlaying = false;
       syncMusicUI(ctx);
     }
+    ctx.syncVideoWakeLock?.();
   });
   els.scAudio?.addEventListener("play", () => {
     if (!state.musicPlaying) {
       state.musicPlaying = true;
       syncMusicUI(ctx);
     }
+    ctx.syncVideoWakeLock?.();
   });
 }
