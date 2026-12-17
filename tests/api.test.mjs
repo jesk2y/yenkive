@@ -92,6 +92,10 @@ describe("items api", () => {
 
     const first = await invokeHandler(handlers.items, { url: "/api/items?size=2" });
     assert.equal(first.json.documents.length, 2);
+    assert.equal(
+      first.headers.get("cache-control"),
+      "public, s-maxage=60, stale-while-revalidate=300"
+    );
     assert.ok(first.json.nextCursor);
     assert.ok(first.json.documents.every((d) => d.id !== "__site_menus__"));
 
@@ -105,6 +109,10 @@ describe("items api", () => {
   it("reads the menu document by id", async () => {
     const res = await invokeHandler(handlers.items, { url: "/api/items?id=__site_menus__" });
     assert.equal(res.json.id, "__site_menus__");
+    assert.equal(
+      res.headers.get("cache-control"),
+      "public, s-maxage=60, stale-while-revalidate=300"
+    );
   });
 
   it("deletes an item and returns 404 afterwards", async () => {
@@ -113,9 +121,11 @@ describe("items api", () => {
       authed({ method: "DELETE", url: "/api/items?id=test-2" })
     );
     assert.equal(del.status, 200);
+    assert.equal(del.headers.get("cache-control"), "no-store");
 
     const res = await invokeHandler(handlers.items, { url: "/api/items?id=test-2" });
     assert.equal(res.status, 404);
+    assert.equal(res.headers.get("cache-control"), "no-store");
   });
 
   it("rejects unsupported methods", async () => {

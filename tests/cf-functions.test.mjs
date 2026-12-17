@@ -195,9 +195,159 @@ describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {
       env: {},
     });
     assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-store");
     const data = await res.json();
     assert.equal(data.syncData.length, 2);
     assert.equal(data.syncData[0].time, 30);
     assert.equal(data.syncData[1].time, 60);
+  });
+
+  it("applies Cloudflare edge Cache-Control only to successful public GET /api/items and keeps no-store on auth/writes/errors", async () => {
+    const { cookie } = await loginAndGetCookie();
+
+    // Auth & upload & error responses must remain no-store
+    const sessionRes = await sessionHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/auth/session", {
+        headers: { cookie },
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(sessionRes.headers.get("cache-control"), "no-store");
+
+    const uploadRes = await uploadUrlHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/upload-url", {
+        method: "POST",
+        headers: { cookie },
+        body: { filename: "sample.jpg", contentType: "image/jpeg" },
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(uploadRes.headers.get("cache-control"), "no-store");
+
+    const errorReadRes = await itemsHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/items"),
+      env: TEST_ENV,
+    });
+    assert.equal(errorReadRes.status, 503);
+    assert.equal(errorReadRes.headers.get("cache-control"), "no-store");
+
+    // Mock Neon HTTP SQL endpoint to verify 200 GET /api/items and write responses
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body || "{}"));
+      const query = String(body.query || "");
+      if (query.includes("CREATE TABLE") || query.includes("CREATE INDEX") || query.includes("DELETE FROM")) {
+        return new Response(JSON.stringify({ rows: [], fields: [], rowCount: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (query.includes("INSERT INTO items")) {
+        return new Response(
+          JSON.stringify({
+            rows: [["post-1", JSON.stringify({ title: "hello" })]],
+            fields: [
+              { name: "id", dataTypeID: 25 },
+              { name: "data", dataTypeID: 3802 },
+            ],
+            rowCount: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (query.includes("WHERE id =")) {
+        const idParam = body.params?.[0];
+        const rows =
+          idParam === "missing-id"
+            ? []
+            : [[idParam, JSON.stringify({ title: "hello" })]];
+        return new Response(
+          JSON.stringify({
+            rows,
+            fields: [
+              { name: "id", dataTypeID: 25 },
+              { name: "data", dataTypeID: 3802 },
+            ],
+            rowCount: rows.length,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          rows: [
+            [
+              "post-1",
+              JSON.stringify({ title: "hello" }),
+              "2026-12-18T00:00:00.000Z",
+            ],
+          ],
+          fields: [
+            { name: "id", dataTypeID: 25 },
+            { name: "data", dataTypeID: 3802 },
+            { name: "created_at", dataTypeID: 1184 },
+          ],
+          rowCount: 1,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    try {
+      const dbEnv = {
+        ...TEST_ENV,
+        DATABASE_URL: "postgresql://user:pass@ep-test.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+      };
+
+      const listRes = await itemsHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/items?size=10"),
+        env: dbEnv,
+      });
+      assert.equal(listRes.status, 200);
+      assert.equal(
+        listRes.headers.get("cache-control"),
+        "public, s-maxage=60, stale-while-revalidate=300"
+      );
+
+      const getRes = await itemsHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/items?id=post-1"),
+        env: dbEnv,
+      });
+      assert.equal(getRes.status, 200);
+      assert.equal(
+        getRes.headers.get("cache-control"),
+        "public, s-maxage=60, stale-while-revalidate=300"
+      );
+
+      const notFoundRes = await itemsHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/items?id=missing-id"),
+        env: dbEnv,
+      });
+      assert.equal(notFoundRes.status, 404);
+      assert.equal(notFoundRes.headers.get("cache-control"), "no-store");
+
+      const putRes = await itemsHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/items", {
+          method: "PUT",
+          headers: { cookie },
+          body: { id: "post-1", data: { title: "hello" } },
+        }),
+        env: dbEnv,
+      });
+      assert.equal(putRes.status, 200);
+      assert.equal(putRes.headers.get("cache-control"), "no-store");
+
+      const delRes = await itemsHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/items?id=post-1", {
+          method: "DELETE",
+          headers: { cookie },
+        }),
+        env: dbEnv,
+      });
+      assert.equal(delRes.status, 200);
+      assert.equal(delRes.headers.get("cache-control"), "no-store");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

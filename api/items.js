@@ -7,6 +7,10 @@ import {
   sendJson,
 } from "./_lib/http.js";
 
+const PUBLIC_READ_CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+};
+
 async function handleRead(res, params) {
   const id = params.get("id");
   if (!id) {
@@ -15,15 +19,20 @@ async function handleRead(res, params) {
       after: params.get("after"),
       channel: params.get("channel"),
     });
-    return sendJson(res, 200, page);
+    return sendJson(res, 200, page, PUBLIC_READ_CACHE_HEADERS);
   }
 
   const doc = await getItem(id);
   if (!doc && id === "__site_menus__") {
-    return sendJson(res, 200, { id: "__site_menus__", data: null });
+    return sendJson(
+      res,
+      200,
+      { id: "__site_menus__", data: null },
+      PUBLIC_READ_CACHE_HEADERS
+    );
   }
   return doc
-    ? sendJson(res, 200, doc)
+    ? sendJson(res, 200, doc, PUBLIC_READ_CACHE_HEADERS)
     : sendJson(res, 404, { error: "항목을 찾을 수 없습니다." });
 }
 

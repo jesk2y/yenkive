@@ -99,11 +99,13 @@ body {
     --outer-bg: var(--brand-topbar-bg);
     --bottom-chrome-bg: var(--light-chrome-bg);
   }
-
+  
+/* 아래 블록 삭제 또는 var(--brand-topbar-bg)로 변경
   html:has(body:not(.is-home-screen):not(.is-login-screen)),
   body:not(.is-home-screen):not(.is-login-screen) {
     --outer-bg: var(--bottom-chrome-bg);
   }
+  */
 
   html:has(body.is-dark-theme),
   body.is-dark-theme,
