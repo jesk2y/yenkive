@@ -6225,6 +6225,29 @@ body.is-dark-theme .ios-spinner span {
   display: block;
 }
 
+.story-stage.is-media-loading img,
+.story-stage.is-media-loading video {
+  visibility: hidden;
+}
+
+.story-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.story-loader[hidden] {
+  display: none;
+}
+
+.story-loader .ios-spinner span {
+  background: #ffffff;
+}
+
 /* Instagram 🦋 Channel View */
 .ig-view.is-ig-channel {
   min-height: 100%;

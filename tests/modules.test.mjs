@@ -2565,4 +2565,172 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       /let cancelled = false;\s*const scrollToBottom = \(\) => \{\s*if \(cancelled \|\| !autoPinBottom \|\| !scrollEl \|\| !isActiveView\(\)\) return;/
     );
   });
+
+  it("shows loading spinner, hides stale media until loaded, syncs story progress bar, and preloads next story image", async () => {
+    const fs = await import("node:fs");
+    const {
+      renderStory,
+      stepStoryHighlight,
+      closeStoryHighlight,
+      syncStoryPreloadWindow,
+      clearStoryPreloadCache,
+    } = await importProjectModule("site/modules/instagram.js");
+
+    // 1) Markup, app.js binding, and CSS checks
+    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    const css = fs.readFileSync("site/styles.css", "utf8");
+    assert.match(indexHtml, /id="story-loader"[^>]*class="story-loader"[^>]*hidden/);
+    assert.match(appJs, /storyLoader:\s*document\.getElementById\("story-loader"\)/);
+    assert.match(css, /\.story-stage\.is-media-loading img,\s*\.story-stage\.is-media-loading video\s*\{\s*visibility:\s*hidden;/);
+    assert.match(css, /\.story-loader\s*\{[\s\S]*?pointer-events:\s*none;/);
+
+    // 2) Preload priority: next story (index + 1) is preloaded first via Image
+    const preloadedUrls = [];
+    class FakePreloadImage {
+      set src(v) {
+        this._src = v;
+        if (v) preloadedUrls.push(v);
+      }
+      get src() {
+        return this._src || "";
+      }
+    }
+    const stories = [
+      { type: "image", date: "2026.01.01", image: "/s0.jpg", caption: "zero" },
+      { type: "video", date: "2026.01.02", videoUrl: "/v1.mp4", poster: "/v1.jpg", caption: "one" },
+      { type: "image", date: "2026.01.03", image: "/s2.jpg", caption: "two" },
+    ];
+    clearStoryPreloadCache();
+    syncStoryPreloadWindow(stories, 1, { ImageCtor: FakePreloadImage });
+    assert.ok(preloadedUrls.includes("/s2.jpg"));
+    assert.ok(preloadedUrls.includes("/s0.jpg"));
+    clearStoryPreloadCache();
+
+    // 3) Image & Video loading spinner, visibility: hidden, and progress bar sync
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    const rafQueue = [];
+    let rafId = 0;
+    globalThis.requestAnimationFrame = (cb) => {
+      rafId += 1;
+      rafQueue.push({ id: rafId, cb });
+      return rafId;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      const i = rafQueue.findIndex((x) => x.id === id);
+      if (i >= 0) rafQueue.splice(i, 1);
+    };
+
+    try {
+      const stageClasses = new Set();
+      const fillEls = [{ style: { width: "0%" } }, { style: { width: "0%" } }, { style: { width: "0%" } }];
+      const storyLoader = { hidden: true };
+      const storyImg = {
+        hidden: false,
+        style: { visibility: "" },
+        complete: false,
+        naturalWidth: 0,
+        _src: "",
+        get src() {
+          return this._src;
+        },
+        set src(v) {
+          this._src = v;
+        },
+        getAttribute(name) {
+          return name === "src" ? this._src : null;
+        },
+        removeAttribute(name) {
+          if (name === "src") this._src = "";
+        },
+      };
+      const storyVideo = {
+        hidden: true,
+        style: { visibility: "" },
+        readyState: 0,
+        duration: 10,
+        currentTime: 0,
+        muted: false,
+        pause() {},
+        play() {
+          return Promise.resolve();
+        },
+        removeAttribute() {},
+        load() {},
+      };
+
+      const ctx = {
+        state: {
+          storyHighlight: { id: "h1", label: "2026", cover: "/c.jpg", stories },
+          storyIndex: 0,
+        },
+        els: {
+          storyModal: { hidden: false },
+          storyStage: {
+            classList: {
+              toggle(cls, force) {
+                if (force) stageClasses.add(cls);
+                else stageClasses.delete(cls);
+              },
+            },
+          },
+          storyLoader,
+          storyBars: { innerHTML: "", querySelectorAll: () => fillEls },
+          storyAvatar: { src: "" },
+          storyTitle: { textContent: "" },
+          storyDate: { textContent: "" },
+          storyMusic: { innerHTML: "", hidden: true },
+          storyCaption: { textContent: "", hidden: true },
+          storyPrev: { hidden: false },
+          storyNext: { hidden: false },
+          storyImg,
+          storyVideo,
+          storyMuteBtn: { hidden: true, innerHTML: "", setAttribute() {} },
+        },
+        syncVideoWakeLock() {},
+      };
+
+      // Photo slide: hidden + spinner active, progress bar NOT started until onload
+      renderStory(ctx);
+      assert.equal(storyLoader.hidden, false);
+      assert.equal(stageClasses.has("is-media-loading"), true);
+      assert.equal(storyImg.style.visibility, "hidden");
+      assert.equal(rafQueue.length, 0);
+
+      // Fire onload -> media revealed, spinner hidden, progress bar RAF started
+      storyImg.onload();
+      assert.equal(storyLoader.hidden, true);
+      assert.equal(stageClasses.has("is-media-loading"), false);
+      assert.equal(storyImg.style.visibility, "");
+      assert.equal(rafQueue.length, 1);
+
+      // Step to video slide: stale image & video hidden + spinner active, progress NOT started until oncanplay
+      stepStoryHighlight(ctx, 1);
+      assert.equal(storyLoader.hidden, false);
+      assert.equal(stageClasses.has("is-media-loading"), true);
+      assert.equal(storyVideo.style.visibility, "hidden");
+      assert.equal(rafQueue.length, 0);
+
+      // Fire oncanplay -> video revealed, spinner hidden, progress RAF started
+      storyVideo.oncanplay();
+      assert.equal(storyLoader.hidden, true);
+      assert.equal(stageClasses.has("is-media-loading"), false);
+      assert.equal(storyVideo.style.visibility, "");
+      assert.equal(rafQueue.length, 1);
+
+      // Video mid-playback buffering (onwaiting) shows spinner without hiding video, then onplaying hides it
+      storyVideo.onwaiting();
+      assert.equal(storyLoader.hidden, false);
+      assert.equal(storyVideo.style.visibility, "");
+      storyVideo.onplaying();
+      assert.equal(storyLoader.hidden, true);
+
+      closeStoryHighlight(ctx);
+      assert.equal(storyLoader.hidden, true);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
 });

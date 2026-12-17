@@ -193,6 +193,7 @@ const els = {
   storyStage: document.getElementById("story-stage"),
   storyImg: document.getElementById("story-img"),
   storyVideo: document.getElementById("story-video"),
+  storyLoader: document.getElementById("story-loader"),
   storyPrev: document.getElementById("story-prev"),
   storyNext: document.getElementById("story-next"),
   storyCaption: document.getElementById("story-caption"),

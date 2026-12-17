@@ -296,6 +296,13 @@
         <div id="story-stage" class="story-stage">
           <img id="story-img" src="" alt="" decoding="async" />
           <video id="story-video" playsinline muted preload="none" hidden></video>
+          <div id="story-loader" class="story-loader" hidden aria-hidden="true">
+            <div class="ios-spinner" aria-label="스토리 불러오는 중">
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
           <button type="button" id="story-prev" class="story-tap prev" aria-label="이전 스토리"></button>
           <button type="button" id="story-next" class="story-tap next" aria-label="다음 스토리"></button>
           <div id="story-caption" class="story-caption-bar"></div>

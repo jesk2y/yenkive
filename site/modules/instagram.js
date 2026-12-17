@@ -35,6 +35,8 @@ let storyPaused = false;
 let storyElapsedBeforePause = 0;
 let storyHoldTimer = null;
 let storySuppressNextClick = false;
+let storyRenderSeq = 0;
+let storyMediaLoading = false;
 let ytMessageListenerBound = false;
 let igChannelBgReady = false;
 let igChannelBgPromise = null;
@@ -1165,7 +1167,34 @@ export function syncStoryPreloadWindow(
   return Array.from(keepUrls);
 }
 
+function setStorySpinnerVisible(els, visible) {
+  if (els?.storyLoader) {
+    els.storyLoader.hidden = !visible;
+  }
+}
+
+function setStoryMediaLoading(els, loading) {
+  storyMediaLoading = Boolean(loading);
+  els?.storyStage?.classList?.toggle("is-media-loading", storyMediaLoading);
+  setStorySpinnerVisible(els, storyMediaLoading);
+}
+
+function clearStoryMediaHandlers(els) {
+  if (els?.storyImg) {
+    els.storyImg.onload = null;
+    els.storyImg.onerror = null;
+  }
+  if (els?.storyVideo) {
+    els.storyVideo.oncanplay = null;
+    els.storyVideo.onplaying = null;
+    els.storyVideo.onwaiting = null;
+    els.storyVideo.onerror = null;
+    els.storyVideo.onended = null;
+  }
+}
+
 function stopStoryTimers(els) {
+  storyRenderSeq += 1;
   if (storyProgressRaf) {
     cancelAnimationFrame(storyProgressRaf);
     storyProgressRaf = null;
@@ -1176,8 +1205,15 @@ function stopStoryTimers(els) {
   }
   storyPaused = false;
   storyElapsedBeforePause = 0;
+  clearStoryMediaHandlers(els);
+  setStoryMediaLoading(els, false);
+  if (els?.storyImg?.style) {
+    els.storyImg.style.visibility = "";
+  }
   if (els?.storyVideo) {
-    els.storyVideo.onended = null;
+    if (els.storyVideo.style) {
+      els.storyVideo.style.visibility = "";
+    }
     els.storyVideo.pause();
   }
 }
@@ -1197,7 +1233,7 @@ function pauseStoryPlayback(ctx) {
   storyPaused = true;
   if (els.storyVideo && !els.storyVideo.hidden) {
     els.storyVideo.pause();
-  } else {
+  } else if (!storyMediaLoading && storyStartTs > 0) {
     storyElapsedBeforePause = Math.max(0, performance.now() - storyStartTs);
   }
 }
@@ -1209,7 +1245,7 @@ function resumeStoryPlayback(ctx) {
   if (els.storyVideo && !els.storyVideo.hidden) {
     const p = els.storyVideo.play();
     if (p && typeof p.catch === "function") p.catch(() => {});
-  } else {
+  } else if (!storyMediaLoading) {
     storyStartTs = performance.now() - storyElapsedBeforePause;
   }
 }
@@ -1296,17 +1332,33 @@ export function renderStory(ctx) {
   if (els.storyPrev) els.storyPrev.hidden = false;
   if (els.storyNext) els.storyNext.hidden = false;
 
+  const renderSeq = ++storyRenderSeq;
   const activeFill = els.storyBars.querySelectorAll(".story-bar-fill")[idx];
+  if (activeFill?.style) {
+    activeFill.style.width = "0%";
+  }
   const isVideo = s.type === "video" && Boolean(s.videoUrl);
+  const isCurrentStory = () =>
+    renderSeq === storyRenderSeq &&
+    !els.storyModal.hidden &&
+    state.storyHighlight === h &&
+    state.storyIndex === idx;
 
   if (isVideo && els.storyVideo) {
     els.storyImg.hidden = true;
     els.storyImg.src = "";
+    if (els.storyImg.style) els.storyImg.style.visibility = "hidden";
+
+    // 기존 영상 잔상을 즉시 숨기고 버퍼를 비운 뒤 로딩 스피너 표시
     els.storyVideo.hidden = false;
+    if (els.storyVideo.style) els.storyVideo.style.visibility = "hidden";
+    setStoryMediaLoading(els, true);
+    els.storyVideo.pause();
+    els.storyVideo.removeAttribute("src");
+    els.storyVideo.load();
+
     els.storyVideo.preload = "auto";
     els.storyVideo.poster = s.poster || "";
-    els.storyVideo.src = s.videoUrl;
-    els.storyVideo.currentTime = 0;
     els.storyVideo.muted = false;
     els.storyVideo.loop = false;
     if (els.storyMuteBtn) {
@@ -1314,73 +1366,136 @@ export function renderStory(ctx) {
       updateStoryMuteIcon(els);
     }
 
-    const playPromise = els.storyVideo.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        els.storyVideo.muted = true;
-        updateStoryMuteIcon(els);
-        els.storyVideo.play().catch(() => {});
-      });
-    }
-    ctx.syncVideoWakeLock?.();
+    let videoProgressStarted = false;
+    const startVideoProgress = () => {
+      if (videoProgressStarted || !isCurrentStory()) return;
+      videoProgressStarted = true;
+      const tickVideo = () => {
+        if (!isCurrentStory()) return;
+        if (!storyPaused) {
+          const dur = els.storyVideo.duration;
+          const cur = els.storyVideo.currentTime || 0;
+          if (activeFill && Number.isFinite(dur) && dur > 0) {
+            const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+            activeFill.style.width = `${pct}%`;
+          }
+        }
+        storyProgressRaf = requestAnimationFrame(tickVideo);
+      };
+      if (typeof requestAnimationFrame === "function") {
+        storyProgressRaf = requestAnimationFrame(tickVideo);
+      }
+    };
 
+    const handleVideoReady = () => {
+      if (!isCurrentStory()) return;
+      if (els.storyVideo.style) els.storyVideo.style.visibility = "";
+      setStoryMediaLoading(els, false);
+      if (storyPaused) {
+        els.storyVideo.pause();
+      }
+      startVideoProgress();
+    };
+
+    els.storyVideo.oncanplay = handleVideoReady;
+    els.storyVideo.onplaying = handleVideoReady;
+    els.storyVideo.onwaiting = () => {
+      if (isCurrentStory()) {
+        setStorySpinnerVisible(els, true);
+      }
+    };
+    els.storyVideo.onerror = handleVideoReady;
     els.storyVideo.onended = () => {
-      if (state.storyHighlight === h && state.storyIndex === idx && !storyPaused) {
+      if (isCurrentStory() && !storyPaused) {
         stepStoryHighlight(ctx, 1);
       }
     };
 
-    const tickVideo = () => {
-      if (els.storyModal.hidden || state.storyHighlight !== h || state.storyIndex !== idx) {
-        return;
-      }
-      if (!storyPaused) {
-        const dur = els.storyVideo.duration;
-        const cur = els.storyVideo.currentTime || 0;
-        if (activeFill && Number.isFinite(dur) && dur > 0) {
-          const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
-          activeFill.style.width = `${pct}%`;
+    els.storyVideo.src = s.videoUrl;
+    els.storyVideo.currentTime = 0;
+
+    const playPromise = els.storyVideo.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        if (!isCurrentStory()) return;
+        els.storyVideo.muted = true;
+        updateStoryMuteIcon(els);
+        const mutedPlay = els.storyVideo.play();
+        if (mutedPlay && typeof mutedPlay.catch === "function") {
+          mutedPlay.catch(() => {});
         }
-      }
-      storyProgressRaf = requestAnimationFrame(tickVideo);
-    };
-    if (typeof requestAnimationFrame === "function") {
-      storyProgressRaf = requestAnimationFrame(tickVideo);
+      });
+    }
+    ctx.syncVideoWakeLock?.();
+
+    if (Number(els.storyVideo.readyState) >= 3) {
+      handleVideoReady();
     }
   } else {
     if (els.storyVideo) {
       els.storyVideo.hidden = true;
+      if (els.storyVideo.style) els.storyVideo.style.visibility = "hidden";
       els.storyVideo.removeAttribute("src");
       els.storyVideo.load();
     }
     if (els.storyMuteBtn) els.storyMuteBtn.hidden = true;
+
+    const imgSrc = s.image || s.poster || "";
     els.storyImg.hidden = false;
     els.storyImg.decoding = "async";
     els.storyImg.loading = "eager";
-    els.storyImg.src = s.image || s.poster || "";
     els.storyImg.alt = s.caption || h.label;
     ctx.syncVideoWakeLock?.();
 
-    storyStartTs = performance.now();
-    const tickPhoto = (now) => {
-      if (els.storyModal.hidden || state.storyHighlight !== h || state.storyIndex !== idx) {
-        return;
-      }
-      if (!storyPaused) {
-        const elapsed = now - storyStartTs;
-        const pct = Math.min(100, (elapsed / STORY_PHOTO_DURATION_MS) * 100);
-        if (activeFill) {
-          activeFill.style.width = `${pct}%`;
+    let photoReadyHandled = false;
+    const startPhotoProgress = () => {
+      if (!isCurrentStory()) return;
+      storyStartTs = performance.now() - storyElapsedBeforePause;
+      const tickPhoto = (now) => {
+        if (!isCurrentStory()) return;
+        if (!storyPaused) {
+          const elapsed = now - storyStartTs;
+          const pct = Math.min(100, (elapsed / STORY_PHOTO_DURATION_MS) * 100);
+          if (activeFill) {
+            activeFill.style.width = `${pct}%`;
+          }
+          if (elapsed >= STORY_PHOTO_DURATION_MS) {
+            stepStoryHighlight(ctx, 1);
+            return;
+          }
         }
-        if (elapsed >= STORY_PHOTO_DURATION_MS) {
-          stepStoryHighlight(ctx, 1);
-          return;
-        }
+        storyProgressRaf = requestAnimationFrame(tickPhoto);
+      };
+      if (typeof requestAnimationFrame === "function") {
+        storyProgressRaf = requestAnimationFrame(tickPhoto);
       }
-      storyProgressRaf = requestAnimationFrame(tickPhoto);
     };
-    if (typeof requestAnimationFrame === "function") {
-      storyProgressRaf = requestAnimationFrame(tickPhoto);
+
+    const handlePhotoReady = () => {
+      if (photoReadyHandled || !isCurrentStory()) return;
+      photoReadyHandled = true;
+      if (els.storyImg.style) els.storyImg.style.visibility = "";
+      setStoryMediaLoading(els, false);
+      startPhotoProgress();
+    };
+
+    if (!imgSrc) {
+      els.storyImg.src = "";
+      handlePhotoReady();
+    } else {
+      // 기존 이미지를 즉시 숨기고 새 이미지가 완전히 로드된 뒤 표시 및 진행 바 시작
+      if (els.storyImg.style) els.storyImg.style.visibility = "hidden";
+      setStoryMediaLoading(els, true);
+      if (els.storyImg.getAttribute?.("src") !== imgSrc) {
+        els.storyImg.removeAttribute?.("src");
+      }
+      els.storyImg.onload = handlePhotoReady;
+      els.storyImg.onerror = handlePhotoReady;
+      els.storyImg.src = imgSrc;
+
+      if (els.storyImg.complete && Number(els.storyImg.naturalWidth) > 0) {
+        handlePhotoReady();
+      }
     }
   }
 
