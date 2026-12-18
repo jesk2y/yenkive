@@ -1594,7 +1594,7 @@ export function openReelViewer(ctx, reel) {
 }
 
 export function closeReelViewer(ctx, { syncUrl = true } = {}) {
-  const { state, els, syncUrlPath } = ctx;
+  const { state, els, syncUrlPath, navigateBackFromOverlay } = ctx;
   if (els?.reelsModal) {
     els.reelsModal.hidden = true;
   }
@@ -1603,8 +1603,12 @@ export function closeReelViewer(ctx, { syncUrl = true } = {}) {
   }
   if (state?.selectedIgReelId) {
     state.selectedIgReelId = null;
-    if (syncUrl && typeof syncUrlPath === "function") {
-      syncUrlPath("push");
+    if (syncUrl) {
+      if (typeof navigateBackFromOverlay === "function") {
+        navigateBackFromOverlay();
+      } else if (typeof syncUrlPath === "function") {
+        syncUrlPath("replace");
+      }
     }
   }
   ctx.syncVideoWakeLock?.();
@@ -1662,7 +1666,7 @@ export function handleInstagramInteraction(ctx, target) {
       state.igSubTab = nextTab;
       state.visibleCount = ctx.PAGE_SIZE;
       state.renderedCount = 0;
-      syncUrlPath("replace");
+      syncUrlPath("push");
       scrollMainToTop("instant");
       renderGrid();
     }

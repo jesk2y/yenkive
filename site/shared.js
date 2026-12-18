@@ -3,6 +3,8 @@ import { SITE_CONFIG } from "./config.js";
 export const COLLECTION_NAME = "items";
 export const MENU_DOC_ID = "__site_menus__";
 const MENU_CACHE_KEY = "yenkive_site_menus_v1";
+const MENU_CACHE_TS_KEY = "yenkive_site_menus_ts_v1";
+export const MENU_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export const MENU_ICON_SVGS = {
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" /></svg>`,
@@ -120,13 +122,27 @@ export function readCachedMenus() {
 export function writeCachedMenus(menus) {
   try {
     localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(menus));
+    localStorage.setItem(MENU_CACHE_TS_KEY, String(Date.now()));
   } catch {
     // ignore storage errors
   }
 }
 
-export async function loadSiteMenus(naru) {
+export function isMenuCacheFresh(ttlMs = MENU_CACHE_TTL_MS) {
+  try {
+    if (!localStorage.getItem(MENU_CACHE_KEY)) return false;
+    const ts = Number(localStorage.getItem(MENU_CACHE_TS_KEY) || 0);
+    return Number.isFinite(ts) && ts > 0 && Date.now() - ts < ttlMs;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadSiteMenus(naru, { force = false } = {}) {
   if (!naru) return readCachedMenus();
+  if (!force && isMenuCacheFresh()) {
+    return readCachedMenus();
+  }
   try {
     const doc = await naru.collection(COLLECTION_NAME).get(MENU_DOC_ID);
     if (doc?.data) {

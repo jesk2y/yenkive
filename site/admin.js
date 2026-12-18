@@ -36,7 +36,10 @@ import {
   syncFormForChannel,
   updateHighlightLimitUI,
 } from "./admin-modules/channel-forms.js";
-import { createAdminNavController } from "./admin-modules/admin-nav.js";
+import {
+  createAdminNavController,
+  parseAdminSnapshotFromSearch,
+} from "./admin-modules/admin-nav.js";
 
 const ADMIN_PAGE_SIZE = 10;
 
@@ -69,12 +72,6 @@ const els = {
   siteTitle: document.getElementById("site-title"),
   pageTitle: document.getElementById("admin-page-title"),
   adminBackBtn: document.getElementById("admin-back-btn"),
-  loginGate: document.getElementById("login-page"),
-  loginForm: document.getElementById("login-form"),
-  loginIdInput: document.getElementById("login-id"),
-  loginPwInput: document.getElementById("login-pw"),
-  gateLoginBtn: document.getElementById("gate-login-btn"),
-  gateNotice: document.getElementById("gate-notice"),
   workspace: document.getElementById("admin-workspace"),
   banner: document.getElementById("admin-banner"),
   logoutBtn: document.getElementById("logout-btn"),
@@ -263,7 +260,7 @@ function renderAdminTabbar() {
   els.adminTabbar.style.gridTemplateColumns = `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))`;
   els.adminTabbar.innerHTML = tabs
     .map((tab) => {
-      const href = tab.id === "home" ? "/" : `/?route=/${encodeURIComponent(tab.id)}`;
+      const href = tab.id === "home" ? "/" : `/${encodeURIComponent(tab.id)}`;
       return `
         <a href="${href}" class="tab-btn">
           <span class="tab-icon-pill" aria-hidden="true">${getMenuIconSvg(tab.icon)}</span>
@@ -733,18 +730,18 @@ function buildPublishedTargetUrl(payload, docId) {
     } else {
       routePath = "/sns/instagram";
     }
-    return `/?route=${encodeURIComponent(routePath)}`;
+    return routePath;
   }
 
   if (ch === "rednote") {
     routePath = docId
       ? `/sns/rednote/${encodeURIComponent(docId)}`
       : "/sns/rednote";
-    return `/?route=${encodeURIComponent(routePath)}`;
+    return routePath;
   }
 
   if (ch === "setlog") {
-    return `/?route=${encodeURIComponent("/sns/setlog")}`;
+    return "/sns/setlog";
   }
 
   if (ch === "photos") {
@@ -755,22 +752,22 @@ function buildPublishedTargetUrl(payload, docId) {
         s.id.toLowerCase() === String(payload.category || "").toLowerCase()
     );
     routePath = matched ? `/photos/${encodeURIComponent(matched.id)}` : "/photos";
-    return `/?route=${encodeURIComponent(routePath)}`;
+    return routePath;
   }
 
   if (ch === "videos") {
     const sec = String(payload.category || "lives").toLowerCase();
     routePath = `/videos/${encodeURIComponent(sec)}`;
-    return `/?route=${encodeURIComponent(routePath)}`;
+    return routePath;
   }
 
   if (ch === "musics") {
-    return `/?route=${encodeURIComponent("/musics")}`;
+    return "/musics";
   }
 
   if (ch) {
-    const hash = docId ? `#item=${encodeURIComponent(docId)}` : "";
-    return `/?route=${encodeURIComponent(`/${ch}`)}${hash}`;
+    const query = docId ? `?item=${encodeURIComponent(docId)}` : "";
+    return `/${encodeURIComponent(ch)}${query}`;
   }
 
   return "/";
@@ -866,70 +863,44 @@ async function handleDelete(docId) {
 }
 
 /* =========================================================
-   Auth UI & Login
+   Auth UI & Workspace Entry
    ========================================================= */
-function syncLoginChromeTheme(isLoginScreen) {
-  document.body.classList.toggle("is-login-screen", isLoginScreen);
-  const isTouchDevice =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(pointer: coarse)").matches;
-  const themeColor = isLoginScreen ? "#b9e4fa" : "#145ea8";
-  const outerBg = !isTouchDevice ? "#000000" : isLoginScreen ? themeColor : "#ffffff";
-  document.documentElement.style.setProperty("--outer-bg", outerBg);
-  document.documentElement.style.setProperty("--bottom-chrome-bg", "#ffffff");
-  document.documentElement.style.backgroundColor = outerBg;
-  document.documentElement.style.backgroundImage = "";
-  document.body.style.backgroundColor = outerBg;
-  document.body.style.backgroundImage = "";
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) themeMeta.setAttribute("content", themeColor);
+function syncAdminChromeTheme() {
+  if (typeof window !== "undefined" && window.__yenkiveTheme?.applyChromeTheme) {
+    window.__yenkiveTheme.applyChromeTheme({
+      isLoginPage: true,
+      isLoginScreen: false,
+    });
+    return;
+  }
+  document.body.classList.remove("is-login-screen");
 }
 
 function updateAuthUI() {
   const loggedIn = Boolean(state.admin);
-  syncLoginChromeTheme(!loggedIn);
-  els.logoutBtn.hidden = !loggedIn;
-  els.saveBtn.disabled = !loggedIn;
-  els.loginGate.hidden = loggedIn;
-  els.workspace.hidden = !loggedIn;
-
-  document.title = loggedIn
-    ? `업로드 / 관리 · ${SITE_CONFIG.siteTitle}`
-    : `로그인 · ${SITE_CONFIG.siteTitle}`;
+  syncAdminChromeTheme();
+  if (els.logoutBtn) els.logoutBtn.hidden = !loggedIn;
+  if (els.saveBtn) els.saveBtn.disabled = !loggedIn;
+  document.title = "yenkive";
   if (els.pageTitle) {
-    els.pageTitle.textContent = loggedIn ? "업로드 / 관리" : "로그인";
+    els.pageTitle.textContent = "업로드 / 관리";
   }
-
-  if (!state.naru) {
-    els.gateNotice.textContent = "현재 환경에서는 로그인할 수 없습니다.";
-    els.gateNotice.hidden = false;
-    els.gateLoginBtn.disabled = true;
-    return;
+  if (!loggedIn) {
+    setBanner(
+      `<span>관리자 세션이 필요합니다. <a href="/login"><strong>로그인 페이지로 이동</strong></a></span>`,
+      "error"
+    );
   }
-
-  els.gateNotice.hidden = true;
-  els.gateNotice.textContent = "";
-  els.gateLoginBtn.disabled = false;
-}
-
-function showLoginNotice(msg) {
-  els.gateNotice.textContent = msg;
-  els.gateNotice.hidden = false;
-}
-
-function clearLoginNotice() {
-  els.gateNotice.textContent = "";
-  els.gateNotice.hidden = true;
 }
 
 async function enterAdminWorkspace() {
-  const editId = new URLSearchParams(window.location.search).get("edit");
-  if (editId) {
-    let target = state.items.find((it) => it.id === editId);
+  const initial = parseAdminSnapshotFromSearch(window.location.search || "");
+
+  if (initial.mode === "write" && initial.editingId) {
+    let target = state.items.find((it) => it.id === initial.editingId);
     if (!target && state.naru) {
       try {
-        target = await state.naru.collection(COLLECTION_NAME).get(editId);
+        target = await state.naru.collection(COLLECTION_NAME).get(initial.editingId);
       } catch {
         target = null;
       }
@@ -946,55 +917,45 @@ async function enterAdminWorkspace() {
       return;
     }
   }
-  setAdminMode("hub", { recordHistory: false });
-  adminNav.initEntry({ mode: "hub", selectedChannel: null, editingId: null });
-}
 
-async function handleLoginSubmit(e) {
-  e.preventDefault();
-  clearLoginNotice();
-
-  const inputId = (els.loginIdInput?.value || "").trim();
-  const inputPw = els.loginPwInput?.value || "";
-
-  if (!inputId || !inputPw) {
-    showLoginNotice("아이디와 비밀번호를 입력해 주세요.");
-    return;
-  }
-
-  if (!state.naru) {
-    showLoginNotice("현재 환경에서는 로그인할 수 없습니다.");
-    return;
-  }
-
-  els.gateLoginBtn.disabled = true;
-  els.gateLoginBtn.textContent = "로그인 중...";
-
-  try {
-    state.admin = await state.naru.auth.signIn({ id: inputId, password: inputPw });
-    if (els.loginPwInput) els.loginPwInput.value = "";
-    if (window.location.protocol !== "file:") {
-      window.location.replace(
-        "/admin" + (window.location.search || "") + (window.location.hash || "")
-      );
+  if (initial.mode === "write") {
+    setAdminMode("write", { recordHistory: false });
+    if (initial.selectedChannel) {
+      await selectChannel(initial.selectedChannel, { recordHistory: false });
+      adminNav.initEntry({
+        mode: "write",
+        selectedChannel: state.selectedChannel,
+        editingId: null,
+      });
       return;
     }
-    state.menus = await loadSiteMenus(state.naru);
-    renderAdminTabbar();
-    renderChannelPicker();
-    syncSelectOptionsFromMenus();
-    updateAuthUI();
-    await enterAdminWorkspace();
-  } catch (err) {
-    showLoginNotice(err?.message || "아이디 또는 비밀번호가 올바르지 않습니다.");
-    if (els.loginPwInput) {
-      els.loginPwInput.value = "";
-      els.loginPwInput.focus();
-    }
-  } finally {
-    els.gateLoginBtn.disabled = false;
-    els.gateLoginBtn.textContent = "로그인";
+    adminNav.initEntry({ mode: "write", selectedChannel: null, editingId: null });
+    return;
   }
+
+  if (initial.mode === "manage") {
+    const validTabs = getManageChannelTabs().map((t) => t.id);
+    state.manageChannel = validTabs.includes(initial.manageChannel)
+      ? initial.manageChannel
+      : "photos";
+    setAdminMode("manage", { recordHistory: false });
+    adminNav.initEntry({
+      mode: "manage",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: state.manageChannel,
+    });
+    return;
+  }
+
+  if (initial.mode === "menus") {
+    setAdminMode("menus", { recordHistory: false });
+    adminNav.initEntry({ mode: "menus", selectedChannel: null, editingId: null });
+    return;
+  }
+
+  setAdminMode("hub", { recordHistory: false });
+  adminNav.initEntry({ mode: "hub", selectedChannel: null, editingId: null });
 }
 
 /* =========================================================
@@ -1004,21 +965,16 @@ function bindEvents() {
   els.adminBackBtn?.addEventListener("click", () => {
     adminNav.goBack();
   });
-  document.getElementById("login-pixel-close-btn")?.addEventListener("click", () => {
-    adminNav.goBack();
-  });
 
   window.addEventListener("popstate", (e) => {
     adminNav.handlePopState(e);
   });
 
-  els.loginForm?.addEventListener("submit", handleLoginSubmit);
-
-  els.logoutBtn.addEventListener("click", async () => {
+  els.logoutBtn?.addEventListener("click", async () => {
     if (!state.admin) return;
     await state.admin.signOut();
     if (window.location.protocol !== "file:") {
-      window.location.replace("/login");
+      window.location.assign("/login");
     } else {
       window.location.reload();
     }
@@ -1314,7 +1270,7 @@ function bindEvents() {
 async function init() {
   initInteractionGuards();
   adminNav.captureReturnUrl();
-  document.title = `로그인 · ${SITE_CONFIG.siteTitle}`;
+  document.title = "yenkive";
   if (els.siteTitle) {
     els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
   }
@@ -1333,29 +1289,8 @@ async function init() {
     }
   }
 
-  if (window.location.protocol !== "file:") {
-    const cleanPath = window.location.pathname.replace(/\/+$/, "") || "/";
-    const suffix = (window.location.search || "") + (window.location.hash || "");
-
-    if (!state.admin && cleanPath === "/admin") {
-      window.location.replace("/login" + suffix);
-      return;
-    }
-    if (state.admin && cleanPath !== "/admin") {
-      window.location.replace("/admin" + suffix);
-      return;
-    }
-    if (!state.admin && cleanPath !== "/login") {
-      try {
-        history.replaceState(null, "", "/login" + suffix);
-      } catch {
-        // ignore
-      }
-    }
-  }
-
   if (state.naru) {
-    state.menus = await loadSiteMenus(state.naru);
+    state.menus = await loadSiteMenus(state.naru, { force: true });
   }
   renderAdminTabbar();
   renderChannelPicker();

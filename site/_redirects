@@ -1,13 +1,13 @@
 # Permanent redirects
 /login.html /login 301
 /admin.html /admin 301
+/home / 301
+/home/ / 301
 
-# Internal rewrites (HTTP 200)
-/admin /login/ 200
-/admin/ /login/ 200
-/sns/instagram/reels/:reelId / 200
-/sns/instagram/:postId / 200
-/sns/rednote/:noteId / 200
-/sns/:platform / 200
-/photos/:album / 200
-/videos/:section / 200
+# Internal rewrites (HTTP 200) -> MPA channel entry HTML (dynamic slugs only)
+/sns/instagram/reels/:reelId /sns/instagram/reels/ 200
+/sns/instagram/:postId /sns/instagram/ 200
+/sns/rednote/:noteId /sns/rednote/ 200
+/sns/:platform /sns/ 200
+/photos/:album /photos/ 200
+/videos/:section /videos/ 200

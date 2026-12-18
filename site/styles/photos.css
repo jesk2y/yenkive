@@ -1,0 +1,276 @@
+/* =========================================================
+   Photos Tab: Album List & 3-Column Photo Grid (sample.png)
+   ========================================================= */
+.album-subbar {
+  padding: 8px 14px;
+  background: #f7f7f7;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.album-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.album-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.album-row:hover {
+  background: #f8fafc;
+}
+
+.album-row:active {
+  background: #eef2f6;
+}
+
+.album-thumb {
+  width: 96px;
+  height: 76px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-muted);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.album-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.album-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.album-name {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.25;
+}
+
+.album-emoji-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.album-count {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+
+
+/* 3-Column Photo Grid */
+.photo-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 10px;
+  padding: 14px 12px 24px;
+  background: var(--bg);
+}
+
+.photo-grid-item {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  min-width: 0;
+  contain: layout style;
+}
+
+.photo-grid-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  background: var(--bg-muted);
+  overflow: hidden;
+  border-radius: 3px;
+  margin-bottom: 6px;
+}
+
+.photo-grid-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.2s ease;
+}
+
+.photo-grid-item:hover .photo-grid-thumb img {
+  transform: scale(1.03);
+}
+
+.photo-grid-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-grid-date {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* Photos Album 2-Column Rounded Square Grid (img.png Body Style) */
+.photos-albums-view {
+  width: 100%;
+  background: var(--bg);
+}
+
+.album-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 6px 16px 24px;
+}
+
+.album-card.album-row {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-bottom: none;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #e9eaef;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.album-card.album-row:hover {
+  background: #e9eaef;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.13);
+}
+
+.album-card.album-row:active {
+  background: #e9eaef;
+  transform: scale(0.97);
+}
+
+.album-card-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.album-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.album-card-empty {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #e5e7eb 0%, #cfd4dc 100%);
+}
+
+.album-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 50%,
+    rgba(0, 0, 0, 0.58) 100%
+  );
+  pointer-events: none;
+}
+
+.album-card-meta {
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 11px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.album-card-name {
+  margin: 0;
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-card-count {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.76rem;
+  font-weight: 500;
+  flex-shrink: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Photos Grid Video Support & Duration Badge (00.02) */
+.photo-grid-thumb {
+  position: relative;
+}
+
+.photo-grid-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-video-duration {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  z-index: 2;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.64);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+

@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadProjectEnv } from "./_lib/env.mjs";
 import {
-  isSpaFallbackRoute,
+  resolveDynamicRouteFallback,
   resolveStaticFile,
   safeResolve,
   serveFile,
@@ -17,7 +17,8 @@ const SITE_DIR = path.join(ROOT_DIR, "site");
 const LOCAL_MEDIA_DIR = path.join(ROOT_DIR, "r2-upload");
 const MEDIA_FOLDERS = ["photos", "videos", "audios"];
 const MEDIA_URL_PREFIXES = ["/r2-upload/", "/local-media/", "/uploads/"];
-const ADMIN_PAGE = path.join(SITE_DIR, "login", "index.html");
+const LOGIN_PAGE = path.join(SITE_DIR, "login", "index.html");
+const ADMIN_PAGE = path.join(SITE_DIR, "admin", "index.html");
 const NOT_FOUND_PAGE = path.join(SITE_DIR, "404.html");
 const PORT = Number(process.env.PORT || 4000);
 
@@ -31,7 +32,7 @@ const { default: itemsHandler } = await import("../api/items.js");
 const { default: uploadUrlHandler } = await import("../api/upload-url.js");
 const { default: uploadHandler } = await import("../api/upload.js");
 const { default: aiSyncHandler } = await import("../api/ai-sync.js");
-const { requireAdmin } = await import("../api/_lib/auth.js");
+const { getSession, requireAdmin } = await import("../api/_lib/auth.js");
 const { sendJson } = await import("../api/_lib/http.js");
 
 const API_ROUTES = new Map([
@@ -45,17 +46,20 @@ const API_ROUTES = new Map([
 ]);
 
 const REDIRECTS = new Map([
-  ["/login.html", "/login"],
-  ["/admin.html", "/admin"],
+  ["/login.html", { to: "/login", status: 301 }],
+  ["/admin.html", { to: "/admin", status: 301 }],
+  ["/home", { to: "/", status: 301 }],
+  ["/home/", { to: "/", status: 301 }],
 ]);
 
 for (const folder of MEDIA_FOLDERS) {
   await fsp.mkdir(path.join(LOCAL_MEDIA_DIR, "uploads", folder), { recursive: true });
 }
 
-function redirect(res, location) {
-  res.statusCode = 302;
+function redirect(res, location, status = 302) {
+  res.statusCode = status;
   res.setHeader("Location", location);
+  res.setHeader("Cache-Control", "no-store");
   res.end();
 }
 
@@ -119,9 +123,9 @@ async function handleSiteRequest(req, res, pathname) {
   const staticFile = await resolveStaticFile(SITE_DIR, pathname);
   if (staticFile) return serveFile(req, res, staticFile);
 
-  if (isSpaFallbackRoute(pathname)) {
-    const spaEntry = path.join(SITE_DIR, "index.html");
-    if (await serveFileIfExists(req, res, spaEntry, 200)) return;
+  const dynamicEntry = resolveDynamicRouteFallback(SITE_DIR, pathname);
+  if (dynamicEntry && (await serveFileIfExists(req, res, dynamicEntry, 200))) {
+    return;
   }
 
   if (await serveFileIfExists(req, res, NOT_FOUND_PAGE, 404)) return;
@@ -133,10 +137,20 @@ async function routeRequest(req, res) {
   const { pathname } = url;
 
   if (REDIRECTS.has(pathname)) {
-    return redirect(res, `${REDIRECTS.get(pathname)}${url.search}`);
+    const { to, status } = REDIRECTS.get(pathname);
+    return redirect(res, `${to}${url.search}`, status);
   }
   if (pathname === "/admin" || pathname === "/admin/") {
+    if (!getSession(req)) {
+      return redirect(res, `/login${url.search}`, 302);
+    }
     return serveFile(req, res, ADMIN_PAGE);
+  }
+  if (pathname === "/login" || pathname === "/login/") {
+    if (getSession(req)) {
+      return redirect(res, `/admin${url.search}`, 302);
+    }
+    return serveFile(req, res, LOGIN_PAGE);
   }
   if (pathname === "/api/local-upload") {
     return handleLocalUpload(req, res, url);

@@ -6,6 +6,7 @@ import { onRequest as sessionHandler } from "../functions/api/auth/session.js";
 import { onRequest as itemsHandler } from "../functions/api/items.js";
 import { onRequest as uploadUrlHandler } from "../functions/api/upload-url.js";
 import { onRequest as aiSyncHandler } from "../functions/api/ai-sync.js";
+import { onRequest as middlewareHandler } from "../functions/_middleware.js";
 
 const TEST_ENV = {
   ADMIN_ID: "yenkive",
@@ -349,5 +350,94 @@ describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+describe("Cloudflare Pages Functions _middleware auth & canonical redirects", () => {
+  it("redirects /home to / with 301", async () => {
+    let nextCalled = false;
+    const res = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/home"),
+      env: TEST_ENV,
+      next: async () => {
+        nextCalled = true;
+        return new Response("ok");
+      },
+    });
+    assert.equal(nextCalled, false);
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get("location"), "/");
+
+    const slashRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/home/"),
+      env: TEST_ENV,
+      next: async () => new Response("ok"),
+    });
+    assert.equal(slashRes.status, 301);
+    assert.equal(slashRes.headers.get("location"), "/");
+  });
+
+  it("redirects unauthenticated GET /admin to /login with 302 preserving query string", async () => {
+    let nextCalled = false;
+    const res = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/admin?mode=manage&channel=photos"),
+      env: TEST_ENV,
+      next: async () => {
+        nextCalled = true;
+        return new Response("admin");
+      },
+    });
+    assert.equal(nextCalled, false);
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get("location"), "/login?mode=manage&channel=photos");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  });
+
+  it("allows authenticated GET /admin and redirects authenticated GET /login to /admin with 302", async () => {
+    const { cookie } = await loginAndGetCookie();
+
+    let nextCalled = false;
+    const adminRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/admin", { headers: { cookie } }),
+      env: TEST_ENV,
+      next: async () => {
+        nextCalled = true;
+        return new Response("admin-ok", { status: 200 });
+      },
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(adminRes.status, 200);
+
+    const loginRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/login?edit=doc-7", { headers: { cookie } }),
+      env: TEST_ENV,
+      next: async () => new Response("login-ok", { status: 200 }),
+    });
+    assert.equal(loginRes.status, 302);
+    assert.equal(loginRes.headers.get("location"), "/admin?edit=doc-7");
+    assert.equal(loginRes.headers.get("cache-control"), "no-store");
+  });
+
+  it("passes through unauthenticated GET /login, normal routes, and non-GET requests", async () => {
+    const loginRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/login"),
+      env: TEST_ENV,
+      next: async () => new Response("login-ok", { status: 200 }),
+    });
+    assert.equal(loginRes.status, 200);
+
+    const musicRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/musics"),
+      env: TEST_ENV,
+      next: async () => new Response("musics-ok", { status: 200 }),
+    });
+    assert.equal(musicRes.status, 200);
+
+    const postRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/admin", { method: "POST" }),
+      env: TEST_ENV,
+      next: async () => new Response("post-ok", { status: 200 }),
+    });
+    assert.equal(postRes.status, 200);
   });
 });

@@ -4,7 +4,6 @@ import {
   DEMO_ITEMS,
   detectPlatformLabel,
   escapeHtml,
-  extractYear,
   extractYouTubeId,
   findPostByRouteParam,
   formatDate,
@@ -20,65 +19,155 @@ import {
   resolveCoverImage,
 } from "./shared.js";
 import {
-  handleHomeInteraction,
-  renderHomeView,
-  stopHomeCalendarAutoRefresh,
-} from "./modules/home.js";
-import {
-  bindInstagramEvents,
-  closeReelViewer,
-  closeStoryHighlight,
-  getInstagramChannelGroups,
-  getInstagramPosts,
-  getInstagramReels,
-  handleInstagramInteraction,
-  renderInstagramView,
-  stepStoryHighlight,
-} from "./modules/instagram.js";
-import {
-  countChatLogMessages,
-  detachChatLogScroll,
-  getSetlogGroups,
-  handleChatLogInteraction,
-  renderSetlogView,
-} from "./modules/setlog.js";
-import {
-  getRednotePosts,
-  handleRednoteInteraction,
-  renderRednoteView,
-} from "./modules/rednote.js";
-import {
-  getAlbumPhotos,
-  getPhotoAlbums,
-  handlePhotosInteraction,
-  renderAlbumLabelHtml,
-  renderPhotosView,
-} from "./modules/photos.js";
-import {
-  VIDEO_SECTIONS,
-  getSectionVideos,
-  getVideoSectionsList,
-  handleVideosInteraction,
-  isVerticalVideoItem,
-  playVideoCardInline,
-  renderVideosChrome,
-  renderVideosView,
-  unlockVideoCardInDom,
-} from "./modules/videos.js";
-import {
-  bindMusicEvents,
-  closeLyricsModal,
-  formatAudioTime,
-  getMusicTracks,
-  handleMusicsInteraction,
-  renderMusicsView,
-  stopMusicPlayer,
-} from "./modules/musics.js";
-import {
   VIEW_BG_ASSETS,
   createPageLoaderController,
 } from "./modules/page-loader.js";
 import { createVideoWakeLockController } from "./modules/wake-lock.js";
+
+const loadedModules = {
+  home: null,
+  instagram: null,
+  setlog: null,
+  rednote: null,
+  photos: null,
+  videos: null,
+  musics: null,
+};
+
+const boundModules = {
+  instagram: false,
+  musics: false,
+};
+
+const MODULE_LOADERS = {
+  home: () => import("./modules/home.js"),
+  instagram: () => import("./modules/instagram.js"),
+  setlog: () => import("./modules/setlog.js"),
+  rednote: () => import("./modules/rednote.js"),
+  photos: () => import("./modules/photos.js"),
+  videos: () => import("./modules/videos.js"),
+  musics: () => import("./modules/musics.js"),
+};
+
+async function ensureModule(name) {
+  if (!MODULE_LOADERS[name]) return null;
+  if (!loadedModules[name]) {
+    loadedModules[name] = await MODULE_LOADERS[name]();
+  }
+  return loadedModules[name];
+}
+
+function getPageDataset() {
+  const ds = document.body?.dataset || {};
+  return {
+    page: String(ds.page || "").trim().toLowerCase(),
+    album: String(ds.album || "").trim(),
+    videoSub: String(ds.videoSub || "").trim(),
+    igView: String(ds.igView || "").trim().toLowerCase(),
+  };
+}
+
+function resolvePageScope() {
+  const { page } = getPageDataset();
+  if (page) return page;
+
+  const cleanPath = (window.location.pathname || "/")
+    .replace(/\/index\.html$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  const segments = cleanPath ? cleanPath.split("/").map((s) => s.toLowerCase()) : [];
+  const first = segments[0] === "video" ? "videos" : segments[0] || "home";
+  const second = segments[1] || "";
+
+  if (first === "sns" && ["instagram", "rednote", "setlog"].includes(second)) {
+    return second;
+  }
+  return first;
+}
+
+const CURRENT_PAGE_SCOPE = resolvePageScope();
+
+function isRouteWithinCurrentPage(tab, snsPlatform = null) {
+  if (CURRENT_PAGE_SCOPE === "home") return tab === "home";
+  if (CURRENT_PAGE_SCOPE === "musics") return tab === "musics";
+  if (CURRENT_PAGE_SCOPE === "photos") return tab === "photos";
+  if (CURRENT_PAGE_SCOPE === "videos") return tab === "videos";
+  if (CURRENT_PAGE_SCOPE === "instagram") {
+    return tab === "sns" && snsPlatform === "instagram";
+  }
+  if (CURRENT_PAGE_SCOPE === "rednote") {
+    return tab === "sns" && snsPlatform === "rednote";
+  }
+  if (CURRENT_PAGE_SCOPE === "setlog") {
+    return tab === "sns" && snsPlatform === "setlog";
+  }
+  if (CURRENT_PAGE_SCOPE === "sns") {
+    return tab === "sns" && (!snsPlatform || !["instagram", "rednote", "setlog"].includes(snsPlatform));
+  }
+  return tab === CURRENT_PAGE_SCOPE;
+}
+
+function navigateToPage(targetPath) {
+  if (window.location.protocol === "file:") return false;
+  window.location.assign(targetPath);
+  return true;
+}
+
+async function ensureModulesForPage(scope, snsPlatform = null) {
+  const needed = [];
+  if (scope === "home") {
+    needed.push("home");
+  } else if (scope === "musics") {
+    needed.push("musics");
+  } else if (scope === "photos") {
+    needed.push("photos");
+  } else if (scope === "videos") {
+    needed.push("videos");
+  } else if (scope === "instagram" || (scope === "sns" && snsPlatform === "instagram")) {
+    needed.push("instagram", "setlog");
+  } else if (scope === "rednote" || (scope === "sns" && snsPlatform === "rednote")) {
+    needed.push("rednote");
+  } else if (scope === "setlog" || (scope === "sns" && snsPlatform === "setlog")) {
+    needed.push("setlog");
+  } else if (scope === "sns") {
+    needed.push("instagram", "setlog", "rednote");
+  }
+
+  await Promise.all(needed.map((name) => ensureModule(name)));
+
+  if (loadedModules.musics && !boundModules.musics) {
+    boundModules.musics = true;
+    loadedModules.musics.bindMusicEvents(ctx);
+  }
+  if (loadedModules.instagram && !boundModules.instagram) {
+    boundModules.instagram = true;
+    loadedModules.instagram.bindInstagramEvents(ctx);
+  }
+}
+
+function formatAudioTimeFallback(sec) {
+  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function getPhotoAlbumsSafe(menus) {
+  if (loadedModules.photos) return loadedModules.photos.getPhotoAlbums(menus);
+  return menus?.submenus?.photos || [];
+}
+
+function getVideoSectionsSafe(menus) {
+  if (loadedModules.videos) return loadedModules.videos.getVideoSectionsList(menus);
+  return menus?.submenus?.videos || [{ id: "lives", label: "lives" }, { id: "mv", label: "mv" }];
+}
+
+function detachChatLogScroll() {
+  loadedModules.setlog?.detachChatLogScroll?.();
+}
+
+function closeReelViewer(context, options) {
+  loadedModules.instagram?.closeReelViewer?.(context, options);
+}
 
 const PROFILE_AVATAR =
   SITE_CONFIG.profile?.photoUrl ||
@@ -138,7 +227,6 @@ const state = {
 };
 
 const els = {
-  siteTitle: document.getElementById("site-title"),
   brandHomeLink: document.getElementById("brand-home-link"),
   waMain: document.getElementById("wa-main"),
   waAppbar: document.getElementById("wa-appbar"),
@@ -146,14 +234,10 @@ const els = {
   centerPageTitle: document.getElementById("center-page-title"),
   navBackBtn: document.getElementById("nav-back-btn"),
   albumSortBtn: document.getElementById("album-sort-btn"),
-  topbarAddBtn: document.getElementById("topbar-add-btn"),
   emptyUploadBtn: document.getElementById("empty-upload-btn"),
-  quickLinks: document.getElementById("quick-links"),
   banner: document.getElementById("status-banner"),
-  mainTabbar: document.getElementById("main-tabbar"),
   videosChrome: document.getElementById("videos-chrome"),
   videosSubnav: document.getElementById("videos-subnav"),
-  videosYearBar: document.getElementById("videos-year-bar"),
   navProgress: document.getElementById("nav-progress"),
   navLoader: document.getElementById("nav-loader"),
   pageLoadingOverlay: document.getElementById("page-loading-overlay"),
@@ -250,12 +334,14 @@ function formatShortDate(dateStr) {
 }
 
 function showBanner(html, type = "") {
+  if (!els.banner) return;
   els.banner.innerHTML = html;
   els.banner.className = `notice-banner ${type}`.trim();
   els.banner.hidden = false;
 }
 
 function hideBanner() {
+  if (!els.banner) return;
   els.banner.hidden = true;
 }
 
@@ -425,9 +511,9 @@ async function fetchChannelData(channelKey, { loadAll = false } = {}) {
 
 function resolveSelectedSnsPostRoute() {
   if (state.activeTab !== "sns") return false;
-  if (state.selectedSnsPlatform === "instagram" && state.selectedIgPostId) {
+  if (state.selectedSnsPlatform === "instagram" && state.selectedIgPostId && loadedModules.instagram) {
     const matched = findPostByRouteParam(
-      getInstagramPosts(getItemsForChannel("instagram")),
+      loadedModules.instagram.getInstagramPosts(getItemsForChannel("instagram")),
       state.selectedIgPostId
     );
     if (matched) {
@@ -437,9 +523,9 @@ function resolveSelectedSnsPostRoute() {
     }
     return false;
   }
-  if (state.selectedSnsPlatform === "instagram" && state.selectedIgReelId) {
+  if (state.selectedSnsPlatform === "instagram" && state.selectedIgReelId && loadedModules.instagram) {
     const matched = findPostByRouteParam(
-      getInstagramReels(getItemsForChannel("instagram")),
+      loadedModules.instagram.getInstagramReels(getItemsForChannel("instagram")),
       state.selectedIgReelId
     );
     if (matched) {
@@ -449,9 +535,9 @@ function resolveSelectedSnsPostRoute() {
     }
     return false;
   }
-  if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
+  if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId && loadedModules.rednote) {
     const matched = findPostByRouteParam(
-      getRednotePosts(getItemsForChannel("rednote")),
+      loadedModules.rednote.getRednotePosts(getItemsForChannel("rednote")),
       state.selectedRnPostId
     );
     if (matched) {
@@ -510,28 +596,17 @@ async function ensureCurrentRouteDataLoaded() {
 /* =========================================================
    Navigation, URL Routing & App Bar
    ========================================================= */
-function renderMainTabbar() {
-  if (!els.mainTabbar) return;
-  const tabs = state.menus?.tabs || [];
-  els.mainTabbar.style.gridTemplateColumns = `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))`;
-  els.mainTabbar.innerHTML = tabs
-    .map((tab) => {
-      const active = tab.id === state.activeTab;
-      return `
-        <button type="button" class="tab-btn${active ? " active" : ""}" data-tab="${escapeHtml(tab.id)}" role="tab" aria-selected="${String(active)}">
-          <span class="tab-icon-pill" aria-hidden="true">${getMenuIconSvg(tab.icon)}</span>
-          <span class="tab-label">${escapeHtml(tab.label)}</span>
-        </button>
-      `;
-    })
-    .join("");
-}
+let inPageHistoryDepth = 0;
 
 function getActiveSubmenuHeader() {
   if (state.activeTab === "photos" && state.selectedAlbumId) {
-    const album = getPhotoAlbums(state.menus).find((a) => a.id === state.selectedAlbumId);
+    const album = getPhotoAlbumsSafe(state.menus).find((a) => a.id === state.selectedAlbumId);
+    const titleHtml =
+      album && loadedModules.photos
+        ? loadedModules.photos.renderAlbumLabelHtml(album, true)
+        : escapeHtml(album?.label || "Photos");
     return {
-      titleHtml: album ? renderAlbumLabelHtml(album, true) : "Photos",
+      titleHtml,
       showSort: true,
     };
   }
@@ -557,23 +632,27 @@ function getActiveSubmenuHeader() {
 }
 
 function buildCurrentRoutePath() {
-  if (state.activeTab === "home") return "/home";
+  if (state.activeTab === "home") return "/";
   if (state.activeTab === "sns") {
     if (!state.selectedSnsPlatform) return "/sns";
     if (state.selectedSnsPlatform === "instagram") {
       if (state.selectedIgPostId) {
-        const matched = findPostByRouteParam(
-          getInstagramPosts(getItemsForChannel("instagram")),
-          state.selectedIgPostId
-        );
+        const matched = loadedModules.instagram
+          ? findPostByRouteParam(
+              loadedModules.instagram.getInstagramPosts(getItemsForChannel("instagram")),
+              state.selectedIgPostId
+            )
+          : null;
         const routeSlug = matched?.slug || state.selectedIgPostId;
         return `/sns/instagram/${encodeURIComponent(routeSlug)}`;
       }
       if (state.selectedIgReelId) {
-        const matched = findPostByRouteParam(
-          getInstagramReels(getItemsForChannel("instagram")),
-          state.selectedIgReelId
-        );
+        const matched = loadedModules.instagram
+          ? findPostByRouteParam(
+              loadedModules.instagram.getInstagramReels(getItemsForChannel("instagram")),
+              state.selectedIgReelId
+            )
+          : null;
         const routeSlug = matched?.slug || state.selectedIgReelId;
         return `/sns/instagram/reels/${encodeURIComponent(routeSlug)}`;
       }
@@ -586,10 +665,12 @@ function buildCurrentRoutePath() {
       return "/sns/instagram";
     }
     if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
-      const matched = findPostByRouteParam(
-        getRednotePosts(getItemsForChannel("rednote")),
-        state.selectedRnPostId
-      );
+      const matched = loadedModules.rednote
+        ? findPostByRouteParam(
+            loadedModules.rednote.getRednotePosts(getItemsForChannel("rednote")),
+            state.selectedRnPostId
+          )
+        : null;
       const routeSlug = matched?.slug || state.selectedRnPostId;
       return `/sns/rednote/${encodeURIComponent(routeSlug)}`;
     }
@@ -601,7 +682,7 @@ function buildCurrentRoutePath() {
       : "/photos";
   }
   if (state.activeTab === "videos") {
-    const firstVideoId = getVideoSectionsList(state.menus)[0]?.id || "lives";
+    const firstVideoId = getVideoSectionsSafe(state.menus)[0]?.id || "lives";
     return state.videoSubTab && state.videoSubTab !== firstVideoId
       ? `/videos/${encodeURIComponent(state.videoSubTab)}`
       : "/videos";
@@ -613,19 +694,38 @@ function buildCurrentRoutePath() {
 function syncUrlPath(mode = "push") {
   if (window.location.protocol === "file:") return;
   const targetPath = buildCurrentRoutePath();
-  const currentPath = window.location.pathname;
-  const hasRouteQuery = window.location.search.includes("route=");
+  const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
 
-  if (currentPath === targetPath && !hasRouteQuery) return;
+  if (currentPath === targetPath) return;
+  if (state.activeTab === "home" && currentPath === "/") return;
   try {
     if (mode === "replace") {
-      history.replaceState(null, "", targetPath);
+      history.replaceState({ inPageDepth: inPageHistoryDepth }, "", targetPath);
     } else {
-      history.pushState(null, "", targetPath);
+      inPageHistoryDepth += 1;
+      history.pushState({ inPageDepth: inPageHistoryDepth }, "", targetPath);
     }
   } catch {
     // ignore history errors
   }
+}
+
+function navigateBackWithinPage(fallbackAction) {
+  if (window.location.protocol !== "file:" && inPageHistoryDepth > 0) {
+    history.back();
+    return true;
+  }
+  fallbackAction?.();
+  return false;
+}
+
+function navigateBackFromOverlay() {
+  if (window.location.protocol !== "file:" && inPageHistoryDepth > 0) {
+    history.back();
+    return true;
+  }
+  syncUrlPath("replace");
+  return false;
 }
 
 const SORT_ARROW_DESC_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m18 13-6 6-6-6"/></svg>`;
@@ -643,54 +743,21 @@ function renderSortButton(direction) {
   els.albumSortBtn.title = isDesc ? "최신순" : "오래된순";
 }
 
-const MOBILE_CHROME_MEDIA_QUERY = "(pointer: coarse)";
-
-const MOBILE_CHROME_COLORS = {
-  brandTopBar: "#145ea8",
-  lightBottom: "#ffffff",
-  darkBottom: "#0f0f12",
-  desktopOuter: "#000000",
-};
-
-function isTouchMobileDevice() {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia(MOBILE_CHROME_MEDIA_QUERY).matches
-  );
-}
+const MOBILE_CHROME_MEDIA_QUERY =
+  window.__yenkiveTheme?.MOBILE_CHROME_MEDIA_QUERY || "(pointer: coarse)";
 
 function syncMobileThemeChrome({ isHomeScreen = false, isDarkTab = false, isIgChannel = false } = {}) {
-  const themeColor = MOBILE_CHROME_COLORS.brandTopBar;
-
-  let themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (!themeMeta && document.head) {
-    themeMeta = document.createElement("meta");
-    themeMeta.setAttribute("name", "theme-color");
-    document.head.appendChild(themeMeta);
+  if (typeof window !== "undefined" && window.__yenkiveTheme?.applyChromeTheme) {
+    window.__yenkiveTheme.applyChromeTheme({
+      isHomeScreen,
+      isDarkTab,
+      isIgChannel,
+    });
   }
-  if (themeMeta && themeMeta.getAttribute("content") !== themeColor) {
-    themeMeta.setAttribute("content", themeColor);
-  }
+}
 
-  const bottomBg =
-    isDarkTab || isIgChannel
-      ? MOBILE_CHROME_COLORS.darkBottom
-      : MOBILE_CHROME_COLORS.lightBottom;
-  const outerBg = !isTouchMobileDevice()
-    ? MOBILE_CHROME_COLORS.desktopOuter
-    : isHomeScreen
-      ? MOBILE_CHROME_COLORS.brandTopBar
-      : bottomBg;
-
-  document.documentElement.style.setProperty("--outer-bg", outerBg);
-  document.documentElement.style.setProperty("--bottom-chrome-bg", bottomBg);
-  document.documentElement.style.backgroundColor = outerBg;
-  document.documentElement.style.backgroundImage = "";
-  if (document.body) {
-    document.body.style.backgroundColor = outerBg;
-    document.body.style.backgroundImage = "";
-  }
+function updateDocumentTitle() {
+  document.title = "yenkive";
 }
 
 function updateAppBar() {
@@ -704,10 +771,10 @@ function updateAppBar() {
   document.body.classList.toggle("is-home-screen", isHomeScreen);
   document.body.classList.toggle("is-ig-channel", isIgChannel);
   if (!isHomeScreen) {
-    stopHomeCalendarAutoRefresh();
+    loadedModules.home?.stopHomeCalendarAutoRefresh?.();
   }
   if (state.activeTab !== "musics" && (state.currentMusicId || state.musicPlaying)) {
-    stopMusicPlayer(ctx);
+    loadedModules.musics?.stopMusicPlayer?.(ctx);
   }
 
   const activeTabObj = (state.menus?.tabs || []).find((t) => t.id === state.activeTab);
@@ -719,6 +786,7 @@ function updateAppBar() {
   document.body.classList.toggle("is-dark-theme", isDarkTab);
 
   syncMobileThemeChrome({ isHomeScreen, isDarkTab, isIgChannel });
+  updateDocumentTitle();
   videoWakeLock.sync();
 
   if (state.activeTab === "home") {
@@ -860,47 +928,57 @@ function clearGridForExit() {
 async function goBackFromSubmenu() {
   userNavigationSeq += 1;
   if (state.activeTab === "photos" && state.selectedAlbumId) {
-    state.selectedAlbumId = null;
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 180);
+    navigateBackWithinPage(() => {
+      state.selectedAlbumId = null;
+      updateAppBar();
+      syncUrlPath("replace");
+      scrollMainToTop("instant");
+      runWithTransition(() => renderGrid(), 180);
+    });
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.selectedIgPostId) {
-    state.selectedIgPostId = null;
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 180);
+    navigateBackWithinPage(() => {
+      state.selectedIgPostId = null;
+      updateAppBar();
+      syncUrlPath("replace");
+      scrollMainToTop("instant");
+      runWithTransition(() => renderGrid(), 180);
+    });
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.selectedIgReelId) {
-    state.selectedIgReelId = null;
-    state.igSubTab = "reels";
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 180);
+    navigateBackWithinPage(() => {
+      state.selectedIgReelId = null;
+      state.igSubTab = "reels";
+      updateAppBar();
+      syncUrlPath("replace");
+      scrollMainToTop("instant");
+      runWithTransition(() => renderGrid(), 180);
+    });
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "instagram" && state.igChannelOpen) {
     detachChatLogScroll();
     clearGridForExit();
-    state.igChannelOpen = false;
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 0);
+    navigateBackWithinPage(() => {
+      state.igChannelOpen = false;
+      updateAppBar();
+      syncUrlPath("replace");
+      scrollMainToTop("instant");
+      runWithTransition(() => renderGrid(), 0);
+    });
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
-    state.selectedRnPostId = null;
-    state.rnSlideIndex = 0;
-    updateAppBar();
-    syncUrlPath("push");
-    scrollMainToTop("instant");
-    runWithTransition(() => renderGrid(), 180);
+    navigateBackWithinPage(() => {
+      state.selectedRnPostId = null;
+      state.rnSlideIndex = 0;
+      updateAppBar();
+      syncUrlPath("replace");
+      scrollMainToTop("instant");
+      runWithTransition(() => renderGrid(), 180);
+    });
     return;
   }
   if (state.activeTab === "sns" && state.selectedSnsPlatform) {
@@ -915,6 +993,9 @@ async function goBackFromSubmenu() {
 
 async function openHomeSnsApp(platform, { loadingMs = 300 } = {}) {
   userNavigationSeq += 1;
+  if (!isRouteWithinCurrentPage("sns", platform)) {
+    if (navigateToPage(`/sns/${encodeURIComponent(platform)}`)) return;
+  }
   detachChatLogScroll();
   closeReelViewer(ctx, { syncUrl: false });
   state.activeTab = "sns";
@@ -932,8 +1013,11 @@ async function openHomeSnsApp(platform, { loadingMs = 300 } = {}) {
   state.category = "all";
   state.tag = "";
 
+  await ensureModulesForPage("sns", platform);
   updateAppBar();
-  renderVideosChrome(ctx);
+  if (loadedModules.videos && els.videosChrome) {
+    loadedModules.videos.renderVideosChrome(ctx);
+  }
   syncUrlPath("push");
   scrollMainToTop("instant");
 
@@ -966,6 +1050,11 @@ async function setActiveTab(
     return;
   }
 
+  if (!isRouteWithinCurrentPage(tab, null)) {
+    const targetUrl = tab === "home" ? "/" : `/${encodeURIComponent(tab)}`;
+    if (navigateToPage(targetUrl)) return;
+  }
+
   const wasChatLog = isChatLogViewActive();
   detachChatLogScroll();
   if (wasChatLog) {
@@ -987,16 +1076,12 @@ async function setActiveTab(
   state.mediaType = tab === "photos" ? "photo" : tab === "videos" ? "video" : "all";
   state.category = "all";
 
-  if (els.mainTabbar) {
-    els.mainTabbar.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
-      const isActive = b.dataset.tab === tab;
-      b.classList.toggle("active", isActive);
-      b.setAttribute("aria-selected", String(isActive));
-    });
-  }
+  await ensureModulesForPage(tab, null);
 
   updateAppBar();
-  renderVideosChrome(ctx);
+  if (loadedModules.videos && els.videosChrome) {
+    loadedModules.videos.renderVideosChrome(ctx);
+  }
   if (urlMode) syncUrlPath(urlMode);
   if (shouldScroll) scrollMainToTop("instant");
 
@@ -1088,16 +1173,24 @@ function getFilteredItems() {
 function renderSnsMenu() {
   const subs = state.menus?.submenus?.sns || [];
   const igItems = getItemsForChannel("instagram");
-  const igCount = getInstagramPosts(igItems).length;
-  const setlogCount = countChatLogMessages(getSetlogGroups(getItemsForChannel("setlog")));
-  const rnCount = getRednotePosts(getItemsForChannel("rednote")).length;
+  const igCount = loadedModules.instagram
+    ? loadedModules.instagram.getInstagramPosts(igItems).length
+    : 0;
+  const setlogCount = loadedModules.setlog
+    ? loadedModules.setlog.countChatLogMessages(
+        loadedModules.setlog.getSetlogGroups(getItemsForChannel("setlog"))
+      )
+    : 0;
+  const rnCount = loadedModules.rednote
+    ? loadedModules.rednote.getRednotePosts(getItemsForChannel("rednote")).length
+    : 0;
 
   els.grid.className = "sns-menu-list";
   els.grid.innerHTML = subs
     .map((sub) => {
       if (sub.id === "instagram") {
         return `
-          <article class="sns-menu-row" data-sns-platform="instagram" tabindex="0" role="button">
+          <a href="/sns/instagram" class="sns-menu-row" data-sns-platform="instagram">
             <div class="sns-platform-badge ig" aria-hidden="true">
               <img src="/assets/instagram-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
@@ -1106,12 +1199,12 @@ function renderSnsMenu() {
               <span class="sns-menu-sub">${igCount} Posts</span>
             </div>
             <span class="album-chevron" aria-hidden="true">›</span>
-          </article>
+          </a>
         `;
       }
       if (sub.id === "setlog") {
         return `
-          <article class="sns-menu-row" data-sns-platform="setlog" tabindex="0" role="button">
+          <a href="/sns/setlog" class="sns-menu-row" data-sns-platform="setlog">
             <div class="sns-platform-badge setlog" aria-hidden="true">
               <img src="/assets/setlog-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
@@ -1120,12 +1213,12 @@ function renderSnsMenu() {
               <span class="sns-menu-sub">${setlogCount} Logs</span>
             </div>
             <span class="album-chevron" aria-hidden="true">›</span>
-          </article>
+          </a>
         `;
       }
       if (sub.id === "rednote") {
         return `
-          <article class="sns-menu-row" data-sns-platform="rednote" tabindex="0" role="button">
+          <a href="/sns/rednote" class="sns-menu-row" data-sns-platform="rednote">
             <div class="sns-platform-badge rednote" aria-hidden="true">
               <img src="/assets/rednote-icon.jpg" alt="" loading="lazy" decoding="async" />
             </div>
@@ -1134,19 +1227,19 @@ function renderSnsMenu() {
               <span class="sns-menu-sub">${rnCount} Notes</span>
             </div>
             <span class="album-chevron" aria-hidden="true">›</span>
-          </article>
+          </a>
         `;
       }
       const customCount = getCustomSnsItems(sub.id).length;
       return `
-        <article class="sns-menu-row" data-sns-platform="${escapeHtml(sub.id)}" tabindex="0" role="button">
+        <a href="/sns/${encodeURIComponent(sub.id)}" class="sns-menu-row" data-sns-platform="${escapeHtml(sub.id)}">
           <div class="sns-platform-badge custom" aria-hidden="true">${getMenuIconSvg("at")}</div>
           <div class="sns-menu-info">
             <h3 class="sns-menu-name">${escapeHtml(sub.label)}</h3>
             <span class="sns-menu-sub">${customCount} Posts</span>
           </div>
           <span class="album-chevron" aria-hidden="true">›</span>
-        </article>
+        </a>
       `;
     })
     .join("");
@@ -1163,16 +1256,16 @@ function renderSnsView({ append = false } = {}) {
     return;
   }
   if (state.selectedSnsPlatform === "instagram") {
-    renderInstagramView(ctx, { append });
+    loadedModules.instagram?.renderInstagramView(ctx, { append });
     return;
   }
   if (state.selectedSnsPlatform === "setlog") {
-    renderSetlogView(ctx, { append });
+    loadedModules.setlog?.renderSetlogView(ctx, { append });
     return;
   }
   if (state.selectedSnsPlatform === "rednote") {
     detachChatLogScroll();
-    renderRednoteView(ctx, { append });
+    loadedModules.rednote?.renderRednoteView(ctx, { append });
     return;
   }
 
@@ -1281,30 +1374,6 @@ function renderListItems(items, { append = false } = {}) {
   updateInfiniteSentinel(end < items.length);
 }
 
-function renderHomeProfile() {
-  els.activeTagBar.hidden = true;
-  els.emptyState.hidden = true;
-  updateInfiniteSentinel(false);
-
-  const profile = SITE_CONFIG.profile || {};
-  const photoUrl = profile.photoUrl || PROFILE_AVATAR;
-  const name = profile.name || "정예나";
-  const birth = profile.birth || "";
-
-  els.grid.className = "home-profile-view";
-  els.grid.innerHTML = `
-    <section class="home-profile-header" aria-label="프로필">
-      <div class="home-profile-photo">
-        <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(name)}" />
-      </div>
-      <div class="home-profile-bio">
-        <h2 class="home-profile-name">${escapeHtml(name)}</h2>
-        ${birth ? `<p class="home-profile-birth">${escapeHtml(birth)}</p>` : ""}
-      </div>
-    </section>
-  `;
-}
-
 function renderCustomTabView(tabId, { append = false } = {}) {
   els.activeTagBar.hidden = true;
   const subs = state.menus?.submenus?.[tabId] || [];
@@ -1396,11 +1465,11 @@ function updateInfiniteSentinel(hasMore) {
 
 function renderActiveViewContent({ append = false } = {}) {
   if (state.activeTab === "photos") {
-    renderPhotosView(ctx, { append });
+    loadedModules.photos?.renderPhotosView(ctx, { append });
     return;
   }
   if (state.activeTab === "videos") {
-    renderVideosView(ctx, { append });
+    loadedModules.videos?.renderVideosView(ctx, { append });
     return;
   }
   if (state.activeTab === "sns") {
@@ -1408,11 +1477,11 @@ function renderActiveViewContent({ append = false } = {}) {
     return;
   }
   if (state.activeTab === "musics") {
-    renderMusicsView(ctx, { append });
+    loadedModules.musics?.renderMusicsView(ctx, { append });
     return;
   }
   if (state.activeTab === "home" && !state.tag) {
-    renderHomeView(ctx);
+    loadedModules.home?.renderHomeView(ctx);
     return;
   }
   if (state.activeTab !== "home") {
@@ -1483,7 +1552,9 @@ async function loadMoreForCurrentView() {
     const prevCount = state.renderedCount;
     state.visibleCount = nextTarget;
     renderGrid({ append: true });
-    if (state.activeTab === "videos") renderVideosChrome(ctx);
+    if (state.activeTab === "videos" && loadedModules.videos && els.videosChrome) {
+      loadedModules.videos.renderVideosChrome(ctx);
+    }
     if (state.renderedCount === prevCount) {
       updateInfiniteSentinel(false);
     }
@@ -1553,6 +1624,7 @@ function setupInfiniteScroll() {
    Common Modals (Short Clip, Photo Lightbox, Secret Video, Detail Modal)
    ========================================================= */
 function openShortClip({ title, sub, videoUrl, poster, caption, limitSec = null }) {
+  if (!els.clipModal || !els.clipVideo) return;
   state.clipLimitSec = limitSec;
   const isSetlog = limitSec === 2;
   els.clipModal.classList.toggle("is-setlog-clip", isSetlog);
@@ -1582,6 +1654,7 @@ function openShortClip({ title, sub, videoUrl, poster, caption, limitSec = null 
 }
 
 function closeShortClip() {
+  if (!els.clipModal || !els.clipVideo) return;
   els.clipVideo.pause();
   els.clipVideo.removeAttribute("src");
   els.clipVideo.load();
@@ -1623,7 +1696,7 @@ function renderLightbox() {
 }
 
 function openLightbox(photos, index) {
-  if (!photos || !photos.length) return;
+  if (!els.lightbox || !photos || !photos.length) return;
   state.lightboxPhotos = photos;
   state.lightboxIndex = index;
   renderLightbox();
@@ -1631,6 +1704,7 @@ function openLightbox(photos, index) {
 }
 
 function closeLightbox() {
+  if (!els.lightbox) return;
   els.lightbox.hidden = true;
   els.lightboxImg.src = "";
   els.lightboxImg.hidden = false;
@@ -1680,7 +1754,7 @@ function renderModalStage() {
   const ytId = extractYouTubeId(d.videoUrl);
   const directVideo = isDirectVideoFile(d.videoUrl);
   const mainBubble = els.modalStage.closest(".chat-bubble");
-  const verticalClass = isVerticalVideoItem(state.menus, d) ? " vertical" : "";
+  const verticalClass = loadedModules.videos?.isVerticalVideoItem(state.menus, d) ? " vertical" : "";
 
   if (directVideo) {
     if (mainBubble) mainBubble.classList.add("has-media");
@@ -1801,6 +1875,7 @@ function openDocWithSecretCheck(doc) {
 }
 
 function openModal(doc) {
+  if (!els.modal) return;
   state.selectedItem = doc;
   state.selectedImageIndex = 0;
 
@@ -1864,14 +1939,16 @@ function openModal(doc) {
 
 function closeModal() {
   state.selectedItem = null;
+  if (!els.modal) return;
   els.modal.hidden = true;
-  els.modalStage.innerHTML = "";
+  if (els.modalStage) els.modalStage.innerHTML = "";
   videoWakeLock.sync();
 }
 
 function getAllKnownVideoById(id) {
   if (state.itemsById.has(id)) return state.itemsById.get(id);
-  for (const section of Object.values(VIDEO_SECTIONS)) {
+  const videoSections = loadedModules.videos?.VIDEO_SECTIONS || {};
+  for (const section of Object.values(videoSections)) {
     const found = section.samples.find((it) => it.id === id);
     if (found) return found;
   }
@@ -1893,6 +1970,7 @@ const ctx = {
   updateInfiniteSentinel,
   updateAppBar,
   syncUrlPath,
+  navigateBackFromOverlay,
   scrollMainToTop,
   runWithTransition,
   renderGrid,
@@ -1909,20 +1987,39 @@ const ctx = {
    Grid Event Dispatcher
    ========================================================= */
 async function handleGridInteraction(target, event) {
-  if (handleHomeInteraction(ctx, target)) return;
-  if (handleMusicsInteraction(ctx, target, event)) return;
+  if (loadedModules.home?.handleHomeInteraction(ctx, target, event)) return;
+  if (loadedModules.musics?.handleMusicsInteraction(ctx, target, event)) return;
 
-  // SNS 플랫폼 메뉴 선택
+  // SNS 플랫폼 메뉴 선택 (<a href="/sns/..."> 기본 내비게이션 우선, 커스텀/file:만 인페이지 처리)
   const snsRow = target.closest(".sns-menu-row");
   if (snsRow) {
+    if (
+      event &&
+      (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+    ) {
+      return;
+    }
+    const nextPlatform = snsRow.dataset.snsPlatform;
+    if (
+      !isRouteWithinCurrentPage("sns", nextPlatform) &&
+      window.location.protocol !== "file:" &&
+      snsRow.getAttribute?.("href")
+    ) {
+      return;
+    }
+    event?.preventDefault?.();
     userNavigationSeq += 1;
+    if (!isRouteWithinCurrentPage("sns", nextPlatform)) {
+      if (navigateToPage(`/sns/${encodeURIComponent(nextPlatform)}`)) return;
+    }
     state.enteredSnsFromHome = false;
-    state.selectedSnsPlatform = snsRow.dataset.snsPlatform;
+    state.selectedSnsPlatform = nextPlatform;
     state.selectedIgPostId = null;
     state.selectedIgReelId = null;
     state.selectedRnPostId = null;
     state.igSubTab = "feed";
     state.igChannelOpen = false;
+    await ensureModulesForPage("sns", nextPlatform);
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
@@ -1938,13 +2035,14 @@ async function handleGridInteraction(target, event) {
     return;
   }
 
-  if (handleInstagramInteraction(ctx, target)) return;
+  if (loadedModules.instagram?.handleInstagramInteraction(ctx, target)) return;
 
   // Setlog 말풍선 인터랙션
   if (
+    loadedModules.setlog &&
     target.closest('[data-chatlog-scope="setlog"]') &&
-    handleChatLogInteraction(target, {
-      getGroups: () => getSetlogGroups(getItemsForChannel("setlog")),
+    loadedModules.setlog.handleChatLogInteraction(target, {
+      getGroups: () => loadedModules.setlog.getSetlogGroups(getItemsForChannel("setlog")),
       openShortClip,
       openLightbox,
       limitSec: 2,
@@ -1953,8 +2051,8 @@ async function handleGridInteraction(target, event) {
     return;
   }
 
-  if (handleRednoteInteraction(ctx, target)) return;
-  if (handlePhotosInteraction(ctx, target)) return;
+  if (loadedModules.rednote?.handleRednoteInteraction(ctx, target)) return;
+  if (loadedModules.photos?.handlePhotosInteraction(ctx, target)) return;
 
   const customSubBtn = target.closest("[data-custom-sub]");
   if (customSubBtn) {
@@ -1966,7 +2064,7 @@ async function handleGridInteraction(target, event) {
     return;
   }
 
-  if (handleVideosInteraction(ctx, target)) return;
+  if (loadedModules.videos?.handleVideosInteraction(ctx, target)) return;
 
   const card = target.closest(".archive-card");
   if (card) {
@@ -1979,9 +2077,8 @@ async function handleGridInteraction(target, event) {
    Route Parsing & Lifecycle
    ========================================================= */
 function applyRouteFromLocation({ syncUrl = true } = {}) {
-  const params = new URLSearchParams(window.location.search);
-  const queryRoute = params.get("route");
-  const rawPath = queryRoute || window.location.pathname || "/";
+  const { page, album: pageAlbum, videoSub: pageVideoSub, igView: pageIgView } = getPageDataset();
+  const rawPath = window.location.pathname || "/";
   const cleanPath = rawPath.replace(/\/index\.html$/i, "").replace(/^\/+|\/+$/g, "");
   const rawSegments = cleanPath ? cleanPath.split("/").map((s) => {
     try {
@@ -1991,15 +2088,21 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
     }
   }) : [];
 
-  const hashTabMatch = window.location.hash.match(/^#tab=([a-z]+)$/i);
-  let first = (rawSegments[0] || (hashTabMatch ? hashTabMatch[1] : "home")).toLowerCase();
+  const pageIsSnsPlatform = ["instagram", "rednote", "setlog"].includes(page);
+  const pageFallbackTab = pageIsSnsPlatform ? "sns" : page || "home";
+
+  let first = (rawSegments[0] || pageFallbackTab).toLowerCase();
   if (first === "video") first = "videos";
-  const second = (rawSegments[1] || "").toLowerCase();
+  const second = (rawSegments[1] || (pageIsSnsPlatform ? page : "")).toLowerCase();
   const third = rawSegments[2] || "";
   const fourth = rawSegments[3] || "";
 
   const validTabs = (state.menus?.tabs || []).map((t) => t.id);
-  const tab = validTabs.includes(first) ? first : "home";
+  const tab = validTabs.includes(first)
+    ? first
+    : validTabs.includes(pageFallbackTab)
+      ? pageFallbackTab
+      : "home";
 
   const wasChatLog = isChatLogViewActive();
   detachChatLogScroll();
@@ -2016,11 +2119,14 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
   state.rnSlideIndex = 0;
   state.customSubFilter = "all";
 
+  const useDomSubFallback = window.location.protocol === "file:" || rawSegments.length === 0;
+
   if (tab === "photos") {
     state.mediaType = "photo";
     state.category = "all";
-    const matchedAlbum = getPhotoAlbums(state.menus).find(
-      (a) => a.id.toLowerCase() === second
+    const albumCandidate = second || (useDomSubFallback ? pageAlbum.toLowerCase() : "");
+    const matchedAlbum = getPhotoAlbumsSafe(state.menus).find(
+      (a) => a.id.toLowerCase() === albumCandidate
     );
     if (matchedAlbum) {
       state.selectedAlbumId = matchedAlbum.id;
@@ -2031,8 +2137,9 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
     const validSns = (state.menus?.submenus?.sns || []).map((s) => s.id);
     if (validSns.includes(second)) {
       state.selectedSnsPlatform = second;
-      if (second === "instagram" && third) {
-        const lowerThird = third.toLowerCase();
+      const igThird = third || (useDomSubFallback ? pageIgView : "");
+      if (second === "instagram" && igThird) {
+        const lowerThird = igThird.toLowerCase();
         if (lowerThird === "channel") {
           state.igChannelOpen = true;
         } else if (lowerThird === "reels") {
@@ -2041,7 +2148,7 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
             state.selectedIgReelId = fourth;
           }
         } else {
-          state.selectedIgPostId = third;
+          state.selectedIgPostId = igThird;
         }
       } else if (second === "rednote" && third) {
         state.selectedRnPostId = third;
@@ -2050,8 +2157,9 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
   } else if (tab === "videos") {
     state.mediaType = "video";
     state.category = "all";
-    const videoSubs = getVideoSectionsList(state.menus);
-    const matchedVideoSub = videoSubs.find((s) => s.id.toLowerCase() === second);
+    const videoSubs = getVideoSectionsSafe(state.menus);
+    const videoSubCandidate = second || (useDomSubFallback ? pageVideoSub.toLowerCase() : "");
+    const matchedVideoSub = videoSubs.find((s) => s.id.toLowerCase() === videoSubCandidate);
     if (matchedVideoSub) {
       state.videoSubTab = matchedVideoSub.id;
     } else if (videoSubs[0]) {
@@ -2067,32 +2175,13 @@ function applyRouteFromLocation({ syncUrl = true } = {}) {
     scrollMainToTop("instant");
   }
 
-  renderMainTabbar();
   updateAppBar();
-  renderVideosChrome(ctx);
+  if (loadedModules.videos && els.videosChrome) {
+    loadedModules.videos.renderVideosChrome(ctx);
+  }
 
   if (syncUrl) {
     syncUrlPath("replace");
-  }
-}
-
-function applyBranding({ skipAppBar = false } = {}) {
-  document.title = SITE_CONFIG.siteTitle;
-  if (els.siteTitle) {
-    els.siteTitle.textContent = SITE_CONFIG.headerTitle || SITE_CONFIG.siteTitle;
-  }
-  if (!skipAppBar) {
-    updateAppBar();
-  }
-
-  if (els.quickLinks) {
-    els.quickLinks.innerHTML = (SITE_CONFIG.quickLinks || [])
-      .filter((link) => isSafeHttpUrl(link.url))
-      .map(
-        (link) =>
-          `<a class="topbar-link" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)} ↗</a>`
-      )
-      .join(`<span class="topbar-divider">|</span>`);
   }
 }
 
@@ -2101,11 +2190,6 @@ function updateAdminAccessUI() {
   if (els.emptyUploadBtn) {
     els.emptyUploadBtn.hidden = !isAdmin;
     els.emptyUploadBtn.setAttribute("href", "/admin");
-  }
-  if (els.topbarAddBtn) {
-    els.topbarAddBtn.setAttribute("href", isAdmin ? "/admin" : "/login");
-    els.topbarAddBtn.title = isAdmin ? "글쓰기 / 수정" : "로그인";
-    els.topbarAddBtn.setAttribute("aria-label", isAdmin ? "글쓰기 및 수정" : "로그인");
   }
   const homeAdminLink = els.grid?.querySelector(".home-dock-admin");
   if (homeAdminLink) {
@@ -2132,26 +2216,19 @@ async function initAuthSession() {
 function bindEvents() {
   els.brandHomeLink?.addEventListener("click", (e) => {
     if (window.location.protocol === "file:") return;
-    e.preventDefault();
-    if (els.modal && !els.modal.hidden) closeModal();
-    if (els.lightbox && !els.lightbox.hidden) closeLightbox();
-    if (els.clipModal && !els.clipModal.hidden) closeShortClip();
-    if (els.storyModal && !els.storyModal.hidden) closeStoryHighlight(ctx);
-    if (els.scLyricsModal && !els.scLyricsModal.hidden) closeLyricsModal(ctx);
-    if (els.reelsModal && !els.reelsModal.hidden) closeReelViewer(ctx, { syncUrl: false });
-    if (els.secretModal && !els.secretModal.hidden) closeSecretVideoModal();
-    if (state.activeTab === "home" && !state.tag) {
-      syncUrlPath("replace");
+    if (CURRENT_PAGE_SCOPE === "home" && state.activeTab === "home" && !state.tag) {
+      e.preventDefault();
       scrollMainToTop("smooth");
       return;
     }
-    setActiveTab("home", { shouldScroll: true, withLoading: false });
-  });
-
-  els.mainTabbar?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".tab-btn[data-tab]");
-    if (!btn) return;
-    setActiveTab(btn.dataset.tab, { shouldScroll: true, withLoading: true });
+    if (els.modal && !els.modal.hidden) closeModal();
+    if (els.lightbox && !els.lightbox.hidden) closeLightbox();
+    if (els.clipModal && !els.clipModal.hidden) closeShortClip();
+    if (els.storyModal && !els.storyModal.hidden) loadedModules.instagram?.closeStoryHighlight(ctx);
+    if (els.scLyricsModal && !els.scLyricsModal.hidden) loadedModules.musics?.closeLyricsModal(ctx);
+    if (els.reelsModal && !els.reelsModal.hidden) closeReelViewer(ctx, { syncUrl: false });
+    if (els.secretModal && !els.secretModal.hidden) closeSecretVideoModal();
+    // 다른 MPA 페이지에서는 <a href="/"> 기본 내비게이션으로 이동
   });
 
   els.videosSubnav?.addEventListener("click", (e) => {
@@ -2161,14 +2238,18 @@ function bindEvents() {
     if (state.videoSubTab === nextSub) return;
     state.videoSubTab = nextSub;
     state.videoYear = "all";
-    renderVideosChrome(ctx);
+    if (loadedModules.videos && els.videosChrome) {
+      loadedModules.videos.renderVideosChrome(ctx);
+    }
     syncUrlPath("push");
     scrollMainToTop("instant");
     runWithTransition(() => renderGrid(), 180);
   });
 
-  window.addEventListener("popstate", async () => {
+  window.addEventListener("popstate", async (e) => {
+    inPageHistoryDepth = Number.isInteger(e?.state?.inPageDepth) ? e.state.inPageDepth : 0;
     applyRouteFromLocation({ syncUrl: false });
+    await ensureModulesForPage(state.activeTab, state.selectedSnsPlatform);
     userNavigationSeq += 1;
     const hasPendingDetailSlug = Boolean(
       state.selectedIgPostId || state.selectedIgReelId || state.selectedRnPostId
@@ -2222,15 +2303,12 @@ function bindEvents() {
   els.grid?.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const interactive = e.target.closest(
-      ".home-app-tile, [data-music-play], .sns-menu-row, .ig-grid-cell, .ig-reel-cell, .setlog-media-bubble, .rn-card, .album-row, .photo-grid-item, .video-item-card, .archive-card"
+      "[data-music-play], .ig-grid-cell, .ig-reel-cell, .setlog-media-bubble, .rn-card, .album-row, .photo-grid-item, .video-item-card, .archive-card"
     );
     if (!interactive) return;
     e.preventDefault();
     handleGridInteraction(interactive, null);
   });
-
-  bindMusicEvents(ctx);
-  bindInstagramEvents(ctx);
 
   // Clip Player Events
   els.clipClose?.addEventListener("click", closeShortClip);
@@ -2247,6 +2325,7 @@ function bindEvents() {
   els.clipVideo?.addEventListener("timeupdate", () => {
     const limit = state.clipLimitSec;
     const cur = els.clipVideo.currentTime || 0;
+    const formatTime = loadedModules.musics?.formatAudioTime || formatAudioTimeFallback;
     if (limit) {
       if (cur >= limit) {
         els.clipVideo.currentTime = 0;
@@ -2260,8 +2339,8 @@ function bindEvents() {
       if (els.clipTimer) {
         els.clipTimer.textContent =
           Number.isFinite(dur) && dur > 0
-            ? `${formatAudioTime(cur)} / ${formatAudioTime(dur)}`
-            : formatAudioTime(cur);
+            ? `${formatTime(cur)} / ${formatTime(dur)}`
+            : formatTime(cur);
       }
     }
   });
@@ -2325,13 +2404,13 @@ function bindEvents() {
     }
 
     state.unlockedVideoIds.add(doc.id);
-    unlockVideoCardInDom(ctx, doc.id);
+    loadedModules.videos?.unlockVideoCardInDom(ctx, doc.id);
     closeSecretVideoModal();
     const unlockedCard = els.grid?.querySelector(
       `.video-item-card[data-video-id="${CSS.escape(doc.id)}"]`
     );
-    if (unlockedCard) {
-      playVideoCardInline(ctx, unlockedCard, doc);
+    if (unlockedCard && loadedModules.videos) {
+      loadedModules.videos.playVideoCardInline(ctx, unlockedCard, doc);
     } else {
       openModal(doc);
     }
@@ -2356,7 +2435,7 @@ function bindEvents() {
       return;
     }
     if (els.scLyricsModal && !els.scLyricsModal.hidden) {
-      if (e.key === "Escape") closeLyricsModal(ctx);
+      if (e.key === "Escape") loadedModules.musics?.closeLyricsModal(ctx);
       return;
     }
     if (els.reelsModal && !els.reelsModal.hidden) {
@@ -2364,9 +2443,9 @@ function bindEvents() {
       return;
     }
     if (els.storyModal && !els.storyModal.hidden) {
-      if (e.key === "Escape") closeStoryHighlight(ctx);
-      else if (e.key === "ArrowLeft") stepStoryHighlight(ctx, -1);
-      else if (e.key === "ArrowRight") stepStoryHighlight(ctx, 1);
+      if (e.key === "Escape") loadedModules.instagram?.closeStoryHighlight(ctx);
+      else if (e.key === "ArrowLeft") loadedModules.instagram?.stepStoryHighlight(ctx, -1);
+      else if (e.key === "ArrowRight") loadedModules.instagram?.stepStoryHighlight(ctx, 1);
       return;
     }
     if (els.clipModal && !els.clipModal.hidden) {
@@ -2393,10 +2472,10 @@ function bindEvents() {
   });
 }
 
-async function openItemFromHash() {
-  const hashMatch = window.location.hash.match(/^#item=(.+)$/);
-  if (!hashMatch) return;
-  const targetId = decodeURIComponent(hashMatch[1]);
+async function openItemFromQuery() {
+  const params = new URLSearchParams(window.location.search || "");
+  const targetId = String(params.get("item") || "").trim();
+  if (!targetId) return;
   let found = getAllKnownVideoById(targetId);
   if (!found && state.naru) {
     try {
@@ -2416,17 +2495,35 @@ async function init() {
   initInteractionGuards();
   videoWakeLock.init();
   applyRouteFromLocation({ syncUrl: false });
-  applyBranding({ skipAppBar: true });
+  if (window.location.protocol !== "file:") {
+    inPageHistoryDepth = Number.isInteger(history.state?.inPageDepth)
+      ? history.state.inPageDepth
+      : 0;
+    if (!Number.isInteger(history.state?.inPageDepth)) {
+      try {
+        history.replaceState({ inPageDepth: 0 }, "");
+      } catch {
+        // ignore history errors
+      }
+    }
+  }
   bindEvents();
   setupInfiniteScroll();
 
   const initialNavSeq = userNavigationSeq;
   const isInitialHome = state.activeTab === "home" && !state.tag;
   let initialRendered = false;
+
+  // 채널 모듈 동적 로드와 클라이언트·API 초기화를 병렬로 시작
+  const modulePromise = ensureModulesForPage(state.activeTab, state.selectedSnsPlatform);
+
   if (isInitialHome) {
-    // 홈 화면은 DB 데이터 없이 캐시 메뉴로 즉시 렌더해 초기 빈 화면 대기 제거
-    renderGrid();
-    initialRendered = true;
+    // 홈 화면은 DB 데이터 없이 캐시 메뉴 + home 모듈 로드 직후 즉시 렌더
+    await modulePromise;
+    if (userNavigationSeq === initialNavSeq) {
+      renderGrid();
+      initialRendered = true;
+    }
   }
 
   try {
@@ -2437,34 +2534,41 @@ async function init() {
     const menusPromise = loadSiteMenus(state.naru);
     const dataPromise = isInitialHome ? Promise.resolve() : ensureCurrentRouteDataLoaded();
 
-    const [, loadedMenus] = await Promise.all([dataPromise, menusPromise, authPromise]);
+    const [, , loadedMenus] = await Promise.all([
+      modulePromise,
+      dataPromise,
+      menusPromise,
+      authPromise,
+    ]);
     const menusChanged = JSON.stringify(loadedMenus) !== prevMenusJson;
     state.menus = loadedMenus;
 
     if (userNavigationSeq === initialNavSeq) {
       if (menusChanged) {
-        applyRouteFromLocation({ syncUrl: true });
+        applyRouteFromLocation({ syncUrl: false });
+        await ensureModulesForPage(state.activeTab, state.selectedSnsPlatform);
         await ensureCurrentRouteDataLoaded();
         renderGrid();
         initialRendered = true;
       } else if (!isInitialHome) {
-        syncUrlPath("replace");
+        resolveSelectedSnsPostRoute();
+        if (loadedModules.videos && els.videosChrome) {
+          loadedModules.videos.renderVideosChrome(ctx);
+        }
+        updateAppBar();
         renderGrid();
         initialRendered = true;
-      } else {
-        syncUrlPath("replace");
       }
-    } else if (menusChanged) {
-      renderMainTabbar();
     }
 
-    await openItemFromHash();
+    await openItemFromQuery();
   } catch (err) {
     console.error("초기화 오류:", err);
     pageLoader.hideNow();
   } finally {
     if (!initialRendered && userNavigationSeq === initialNavSeq) {
       try {
+        await modulePromise;
         renderGrid();
       } catch {
         pageLoader.hideNow();

@@ -1,0 +1,483 @@
+/* =========================================================
+   Videos Tab: Top Submenu (Lives/Mv/Etc), Year Bar & 9:16 Grid
+   ========================================================= */
+.videos-subnav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+
+.videos-subnav-btn {
+  border: none;
+  background: transparent;
+  padding: 10px 6px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  position: relative;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.videos-subnav-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.videos-subnav-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.videos-subnav-btn.active {
+  color: var(--wa-green);
+  font-weight: 600;
+}
+
+.videos-subnav-btn.active::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--wa-green-bright);
+}
+
+
+/* Lives: 9:16 Vertical 2-Column Grid (sample.png style) */
+.lives-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 12px;
+  padding: 14px 12px 24px;
+  background: var(--bg);
+}
+
+.live-card {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  min-width: 0;
+  contain: layout style;
+}
+
+.live-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111827;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.live-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.live-thumb.is-playing,
+.wide-video-thumb.is-playing {
+  cursor: default;
+  background: #000000;
+}
+
+.live-thumb iframe,
+.wide-video-thumb iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000000;
+}
+
+.live-thumb video,
+.wide-video-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000000;
+}
+
+.live-card:hover .live-thumb img {
+  transform: scale(1.03);
+}
+
+.live-play-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.06) 0%,
+    rgba(0, 0, 0, 0.16) 50%,
+    rgba(0, 0, 0, 0.34) 100%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s ease;
+}
+
+.live-card:hover .live-play-overlay {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.live-play-icon {
+  width: 46px;
+  height: 46px;
+  color: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.45));
+}
+
+.live-duration-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.68);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-card-meta {
+  padding: 8px 4px 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.live-card-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-card-sub {
+  font-size: 0.80rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mv / Etc: 16:9 Horizontal Video Cards */
+.videos-wide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 12px 24px;
+  background: var(--bg);
+}
+
+.wide-video-card {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  contain: layout style;
+}
+
+.wide-video-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111827;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.wide-video-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.wide-video-card:hover .wide-video-thumb img {
+  transform: scale(1.02);
+}
+
+.wide-video-meta {
+  padding: 8px 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wide-video-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.wide-video-sub {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* =========================================================
+   Secret Video Thumbnail Blur, Lock Overlay & Password Modal
+   ========================================================= */
+.is-secret-thumb img {
+  filter: blur(2px);
+  transform: scale(1.02);
+}
+
+.live-card:hover .is-secret-thumb img,
+.wide-video-card:hover .is-secret-thumb img {
+  transform: scale(1.04);
+}
+
+.is-secret-thumb .live-play-overlay {
+  background: rgba(15, 15, 18, 0.18);
+}
+
+.live-lock-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(17, 17, 19, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.live-lock-badge svg {
+  width: 20px;
+  height: 20px;
+}
+
+.secret-pw-wrap {
+  margin-top: 4px;
+}
+
+.secret-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: rgba(17, 17, 19, 0.5);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.secret-modal-backdrop[hidden] {
+  display: none;
+}
+
+.secret-modal-card {
+  width: 100%;
+  max-width: 310px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  padding: 22px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.secret-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.secret-modal-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+
+.secret-modal-lock svg {
+  width: 17px;
+  height: 17px;
+}
+
+.secret-modal-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.secret-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.secret-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.secret-modal-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  justify-content: center;
+}
+
+
+body.is-dark-theme .videos-subnav-btn:hover {
+  background: #18181f;
+  color: #f4f4f6;
+}
+
+
+body.is-dark-theme .live-thumb,
+body.is-dark-theme .wide-video-thumb {
+  border-color: #262630;
+}
+
+
+/* Secret Password Modal Dark */
+body.is-dark-theme .secret-modal-card {
+  background: #18181e;
+  border-color: #2c2c37;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+
+body.is-dark-theme .secret-modal-card .login-input {
+  background: #111116;
+  border-color: #32323f;
+  color: #f4f4f6;
+}
+
+body.is-dark-theme .secret-modal-card .login-input:focus {
+  border-color: #8a8a9e;
+  background: #14141a;
+}
+
+body.is-dark-theme .secret-modal-card .btn-primary {
+  background: #f4f4f6;
+  border-color: #f4f4f6;
+  color: #0f0f12;
+}
+
+body.is-dark-theme .secret-modal-card .btn-primary:hover {
+  background: #e2e2e8;
+  border-color: #e2e2e8;
+}
+
+
+/* Segmented Capsule Submenu (img.png 개인 / 공유 / 활동 Style) */
+#videos-chrome {
+  padding: 2px 16px 12px;
+  background: var(--bg);
+}
+
+body.is-dark-theme #videos-chrome {
+  background: #0f0f12;
+}
+
+.videos-subnav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  position: static;
+}
+
+.videos-subnav-btn {
+  flex-direction: row;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #3f3f46;
+  background: transparent;
+}
+
+.videos-subnav-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.videos-subnav-btn:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: #111111;
+}
+
+.videos-subnav-btn.active {
+  background: #e8e8ed;
+  color: #111111;
+  font-weight: 600;
+}
+
+.videos-subnav-btn.active::after {
+  display: none;
+}
+
+body.is-dark-theme .videos-subnav {
+  background: rgba(26, 26, 33, 0.94);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.is-dark-theme .videos-subnav-btn {
+  color: #a1a1aa;
+}
+
+body.is-dark-theme .videos-subnav-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #f4f4f6;
+}
+
+body.is-dark-theme .videos-subnav-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+}
+

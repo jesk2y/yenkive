@@ -6,17 +6,73 @@ export const VIEW_BG_ASSETS = {
   igChannel: ["/assets/ig-channel-bg.jpeg"],
 };
 
+const LOADED_URLS_STORAGE_KEY = "yenkive_loaded_assets_v1";
+const FONTS_READY_STORAGE_KEY = "yenkive_fonts_ready_v1";
+const MAX_PERSISTED_URLS = 200;
+
 const loadedUrlCache = new Set();
 let fontsReadyCached = false;
+
+function hydrateSessionCache() {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    const raw = sessionStorage.getItem(LOADED_URLS_STORAGE_KEY);
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        for (const u of list) {
+          if (typeof u === "string" && u.trim()) loadedUrlCache.add(u.trim());
+        }
+      }
+    }
+    if (sessionStorage.getItem(FONTS_READY_STORAGE_KEY) === "1") {
+      fontsReadyCached = true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistLoadedUrl(url) {
+  if (!url) return;
+  loadedUrlCache.add(url);
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    const list = Array.from(loadedUrlCache).slice(-MAX_PERSISTED_URLS);
+    sessionStorage.setItem(LOADED_URLS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistFontsReady() {
+  fontsReadyCached = true;
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(FONTS_READY_STORAGE_KEY, "1");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+hydrateSessionCache();
 
 export function resetPageLoaderCache() {
   loadedUrlCache.clear();
   fontsReadyCached = false;
+  if (typeof sessionStorage !== "undefined") {
+    try {
+      sessionStorage.removeItem(LOADED_URLS_STORAGE_KEY);
+      sessionStorage.removeItem(FONTS_READY_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
 
 export function markAssetUrlLoaded(url) {
   if (typeof url === "string" && url.trim()) {
-    loadedUrlCache.add(url.trim());
+    persistLoadedUrl(url.trim());
   }
 }
 
@@ -136,7 +192,7 @@ function isImgImmediatelyLoaded(img) {
   if (!img) return true;
   if (img.complete && img.naturalWidth > 0) {
     const url = getImgUrl(img);
-    if (url) loadedUrlCache.add(url);
+    if (url) persistLoadedUrl(url);
     return true;
   }
   return false;
@@ -146,7 +202,7 @@ function waitForImgElement(img) {
   if (!img) return Promise.resolve();
   const url = getImgUrl(img);
   const decodeSafely = () => {
-    if (url) loadedUrlCache.add(url);
+    if (url) persistLoadedUrl(url);
     return typeof img.decode === "function" ? img.decode().catch(() => {}) : Promise.resolve();
   };
 
@@ -170,7 +226,7 @@ function preloadImageUrl(url, ImageCtor = typeof Image !== "undefined" ? Image :
   if (!url) return Promise.resolve();
   if (loadedUrlCache.has(url)) return Promise.resolve();
   if (!ImageCtor) {
-    loadedUrlCache.add(url);
+    persistLoadedUrl(url);
     return Promise.resolve();
   }
 
@@ -179,7 +235,7 @@ function preloadImageUrl(url, ImageCtor = typeof Image !== "undefined" ? Image :
     const done = (markLoaded = false) => {
       if (settled) return;
       settled = true;
-      if (markLoaded) loadedUrlCache.add(url);
+      if (markLoaded) persistLoadedUrl(url);
       resolve();
     };
     const img = new ImageCtor();
@@ -219,12 +275,12 @@ function waitForFonts({
     tasks.push(
       fontsApi.ready
         .then(() => {
-          fontsReadyCached = true;
+          persistFontsReady();
         })
         .catch(() => {})
     );
   } else {
-    fontsReadyCached = true;
+    persistFontsReady();
   }
   return Promise.all(tasks);
 }

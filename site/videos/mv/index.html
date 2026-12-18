@@ -5,21 +5,185 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#145ea8" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <title>yen.kive</title>
+    <title>yenkive</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
-    <script>
-      (function () {
-        var path = window.location.pathname || "/";
-        var hash = window.location.hash || "";
-        window.location.replace("/?route=" + encodeURIComponent(path) + hash);
-      })();
-    </script>
-    <style>
-      html, body { margin: 0; min-height: 100vh; background-color: #000000; }
-      @media (pointer: coarse) { html, body { background-color: #145ea8; } }
-    </style>
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles/common.css" />
+    <link rel="stylesheet" href="/styles/videos.css" />
+    <link rel="modulepreload" href="/modules/videos.js" />
   </head>
-  <body></body>
+  <body class="is-dark-theme" data-page="videos" data-video-sub="mv">
+    <script src="/theme-init.js"></script>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
+            <img
+              class="site-brand-bar-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
+            />
+            <span class="site-brand-bar-text">yenkive</span>
+          </a>
+        </div>
+        <div class="wa-appbar has-center-title" id="wa-appbar" hidden>
+          <div class="wa-appbar-left">
+            <button type="button" id="nav-back-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="뒤로 가기" hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+          </div>
+          <div class="wa-appbar-center" id="center-title-wrap">
+            <h1 class="wa-page-title" id="center-page-title">Videos</h1>
+          </div>
+          <div class="wa-appbar-actions">
+            <button type="button" id="album-sort-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="정렬 순서 변경" hidden></button>
+          </div>
+        </div>
+        <div id="nav-progress" class="nav-progress" aria-hidden="true"></div>
+      </header>
+
+      <main class="wa-main" id="wa-main">
+        <div id="status-banner" class="notice-banner" hidden></div>
+
+        <div id="active-tag-bar" class="active-tag-bar" hidden>
+          <button type="button" id="active-tag-btn" class="active-tag-pill"></button>
+        </div>
+
+        <div id="videos-chrome" hidden>
+          <div id="videos-subnav" class="videos-subnav" role="tablist" aria-label="영상 카테고리">
+            <button type="button" class="videos-subnav-btn" data-video-sub="lives" role="tab" aria-selected="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="2" />
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
+                <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
+              </svg>
+              <span>lives</span>
+            </button>
+
+            <button type="button" class="videos-subnav-btn active" data-video-sub="mv" role="tab" aria-selected="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+              <span>mv</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="nav-loader" class="nav-loader" hidden aria-live="polite">
+          <div class="ios-spinner" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="nav-loader-text">Loading...</span>
+        </div>
+
+        <section id="archive-grid" class="chat-list" aria-live="polite"></section>
+
+        <div id="infinite-sentinel" class="infinite-sentinel" hidden aria-live="polite">
+          <div class="ios-spinner sm" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="infinite-sentinel-text">불러오는 중...</span>
+        </div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <p id="empty-desc">아직 등록된 항목이 없습니다.</p>
+          <a href="/admin" id="empty-upload-btn" class="btn btn-primary btn-sm" hidden>첫 항목 업로드하기</a>
+        </div>
+      </main>
+
+      <div id="page-loading-overlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="화면 불러오는 중">
+        <div class="ios-spinner" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="detail-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div id="modal-dialog" class="modal-dialog">
+        <header class="chat-room-header">
+          <button type="button" id="modal-close" class="icon-btn" aria-label="뒤로 가기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div id="modal-avatar" class="chat-room-avatar" aria-hidden="true"></div>
+          <div class="chat-room-head-info">
+            <h2 id="modal-title" class="modal-title"></h2>
+            <div id="modal-meta" class="modal-meta"></div>
+          </div>
+        </header>
+
+        <div class="chat-room-body">
+          <div id="modal-date-pill" class="chat-date-pill"></div>
+
+          <div class="chat-bubble incoming">
+            <div id="modal-stage" class="modal-stage" hidden></div>
+            <div id="modal-thumbs" class="modal-thumbs" hidden></div>
+            <div class="bubble-text-wrap">
+              <div id="modal-sender" class="bubble-sender"></div>
+              <p id="modal-desc" class="modal-desc"></p>
+            </div>
+            <div class="bubble-footer">
+              <span id="modal-time"></span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="chat-room-footer">
+          <div id="modal-actions" class="modal-actions"></div>
+        </footer>
+      </div>
+    </div>
+
+    <div id="secret-video-modal" class="secret-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="secret-modal-title">
+      <div class="secret-modal-card">
+        <div class="secret-modal-head">
+          <span class="secret-modal-lock" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          </span>
+          <h2 id="secret-modal-title" class="secret-modal-title">비밀글</h2>
+        </div>
+
+        <form id="secret-video-form" class="secret-modal-form" novalidate>
+          <input
+            id="secret-video-pw"
+            class="login-input"
+            type="password"
+            placeholder="비밀번호를 입력하세요"
+            autocomplete="off"
+            required
+          />
+          <p id="secret-video-error" class="login-notice" hidden></p>
+          <div class="secret-modal-actions">
+            <button type="button" id="secret-video-cancel" class="btn btn-sm secret-modal-btn">취소</button>
+            <button type="submit" class="btn btn-primary btn-sm secret-modal-btn">확인</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
 </html>

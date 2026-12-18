@@ -5,15 +5,15 @@
   "trailingSlash": false,
   "redirects": [
     { "source": "/login.html", "destination": "/login", "permanent": true },
-    { "source": "/admin.html", "destination": "/admin", "permanent": true }
+    { "source": "/admin.html", "destination": "/admin", "permanent": true },
+    { "source": "/home", "destination": "/", "permanent": true }
   ],
   "rewrites": [
-    { "source": "/admin", "destination": "/login/index.html" },
-    { "source": "/sns/instagram/reels/:reelId", "destination": "/index.html" },
-    { "source": "/sns/instagram/:postId", "destination": "/index.html" },
-    { "source": "/sns/rednote/:noteId", "destination": "/index.html" },
-    { "source": "/sns/:platform", "destination": "/index.html" },
-    { "source": "/photos/:album", "destination": "/index.html" },
-    { "source": "/videos/:section", "destination": "/index.html" }
+    { "source": "/sns/instagram/reels/:reelId", "destination": "/sns/instagram/reels/index.html" },
+    { "source": "/sns/instagram/:postId", "destination": "/sns/instagram/index.html" },
+    { "source": "/sns/rednote/:noteId", "destination": "/sns/rednote/index.html" },
+    { "source": "/sns/:platform", "destination": "/sns/index.html" },
+    { "source": "/photos/:album", "destination": "/photos/index.html" },
+    { "source": "/videos/:section", "destination": "/videos/index.html" }
   ]
 }

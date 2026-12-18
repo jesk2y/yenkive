@@ -283,29 +283,29 @@ export function buildHomeScreenHtml({ isAdmin = false, now = new Date(), showLoa
         <div class="home-widget-grid">
           ${buildHomeCalendarHtml(now)}
 
-          <button type="button" class="home-app-tile tile-instagram" data-home-app="instagram" aria-label="Instagram 페이지 열기">
+          <a href="/sns/instagram" class="home-app-tile tile-instagram" data-home-app="instagram" aria-label="Instagram 페이지 열기">
             <img src="/assets/home/icon-instagram.png" alt="Instagram" decoding="async" draggable="false" />
-          </button>
+          </a>
 
-          <button type="button" class="home-app-tile tile-rednote" data-home-app="rednote" aria-label="Rednote 샤오홍슈 페이지 열기">
+          <a href="/sns/rednote" class="home-app-tile tile-rednote" data-home-app="rednote" aria-label="Rednote 샤오홍슈 페이지 열기">
             <img src="/assets/home/icon-rednote.png" alt="Rednote" decoding="async" draggable="false" />
-          </button>
+          </a>
 
-          <button type="button" class="home-app-tile tile-setlog" data-home-app="setlog" aria-label="Setlog 페이지 열기">
+          <a href="/sns/setlog" class="home-app-tile tile-setlog" data-home-app="setlog" aria-label="Setlog 페이지 열기">
             <img src="/assets/home/icon-setlog.png" alt="Setlog" decoding="async" draggable="false" />
-          </button>
+          </a>
 
-          <button type="button" class="home-app-tile tile-musics" data-home-app="musics" aria-label="Musics 사운드클라우드 페이지 열기">
+          <a href="/musics" class="home-app-tile tile-musics" data-home-app="musics" aria-label="Musics 사운드클라우드 페이지 열기">
             <img src="/assets/home/icon-soundcloud.png" alt="Musics" decoding="async" draggable="false" />
-          </button>
+          </a>
 
-          <button type="button" class="home-app-tile tile-videos" data-home-app="videos" aria-label="Videos 유튜브 페이지 열기">
+          <a href="/videos" class="home-app-tile tile-videos" data-home-app="videos" aria-label="Videos 유튜브 페이지 열기">
             <img src="/assets/home/icon-youtube.png" alt="Videos" decoding="async" draggable="false" />
-          </button>
+          </a>
 
-          <button type="button" class="home-app-tile tile-photos" data-home-app="photos" aria-label="Photos 사진 페이지 열기">
+          <a href="/photos" class="home-app-tile tile-photos" data-home-app="photos" aria-label="Photos 사진 페이지 열기">
             <img src="/assets/home/icon-photos.png" alt="Photos" decoding="async" draggable="false" />
-          </button>
+          </a>
 
           <div class="home-photo-widget" aria-label="고양이 사진 위젯">
             <img src="/assets/home/widget-cat.png" alt="고양이" decoding="async" draggable="false" />
@@ -441,11 +441,23 @@ export function renderHomeView(ctx) {
 
 export const APP_OPEN_LOADING_MS = 300;
 
-export function handleHomeInteraction(ctx, target) {
-  const appBtn = target.closest("[data-home-app]");
-  if (!appBtn) return false;
+export function handleHomeInteraction(ctx, target, event = null) {
+  const appLink = target.closest("[data-home-app]");
+  if (!appLink) return false;
 
-  const appId = appBtn.dataset.homeApp;
+  // HTTP(S) 환경에서는 <a href="..."> 표준 브라우저 내비게이션을 그대로 사용
+  // (새 탭 열기, 우클릭 링크 복사, 링크 미리보기, 일반 이동 모두 기본 동작)
+  const hasHref = Boolean(appLink.getAttribute?.("href"));
+  const isHttpEnv =
+    typeof window !== "undefined" &&
+    Boolean(window.location?.protocol) &&
+    window.location.protocol !== "file:";
+  if (hasHref && isHttpEnv) {
+    return false;
+  }
+
+  event?.preventDefault?.();
+  const appId = appLink.dataset.homeApp;
   if (appId === "instagram" || appId === "rednote" || appId === "setlog") {
     ctx.openHomeSnsApp(appId, { loadingMs: APP_OPEN_LOADING_MS });
     return true;

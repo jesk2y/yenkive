@@ -5,18 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#145ea8" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <title>404 · yen.kive</title>
+    <title>yenkive</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles/common.css" />
   </head>
-  <body>
+  <body data-page="404">
+    <script src="/theme-init.js"></script>
     <div class="mobile-shell">
       <header class="wa-header">
         <div class="site-brand-bar" id="site-brand-bar">
-          <a href="/home" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
+          <a href="/" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
             <img
               class="site-brand-bar-icon"
               src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
@@ -52,7 +54,7 @@
           <span class="tab-label">Home</span>
         </a>
 
-        <a href="/?route=/sns" class="tab-btn">
+        <a href="/sns" class="tab-btn">
           <span class="tab-icon-pill" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="4" />
@@ -62,7 +64,7 @@
           <span class="tab-label">Sns</span>
         </a>
 
-        <a href="/?route=/photos" class="tab-btn">
+        <a href="/photos" class="tab-btn">
           <span class="tab-icon-pill" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z" />
@@ -72,7 +74,7 @@
           <span class="tab-label">Photos</span>
         </a>
 
-        <a href="/?route=/videos" class="tab-btn">
+        <a href="/videos" class="tab-btn">
           <span class="tab-icon-pill" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2" y="5" width="15" height="14" rx="2" />
@@ -82,7 +84,7 @@
           <span class="tab-label">Videos</span>
         </a>
 
-        <a href="/?route=/musics" class="tab-btn">
+        <a href="/musics" class="tab-btn">
           <span class="tab-icon-pill" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 18V5l12-2v13" />

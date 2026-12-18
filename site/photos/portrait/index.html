@@ -5,21 +5,111 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#145ea8" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <title>yen.kive</title>
+    <title>yenkive</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
-    <script>
-      (function () {
-        var path = window.location.pathname || "/";
-        var hash = window.location.hash || "";
-        window.location.replace("/?route=" + encodeURIComponent(path) + hash);
-      })();
-    </script>
-    <style>
-      html, body { margin: 0; min-height: 100vh; background-color: #000000; }
-      @media (pointer: coarse) { html, body { background-color: #145ea8; } }
-    </style>
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles/common.css" />
+    <link rel="stylesheet" href="/styles/photos.css" />
+    <link rel="modulepreload" href="/modules/photos.js" />
   </head>
-  <body></body>
+  <body data-page="photos" data-album="portrait">
+    <script src="/theme-init.js"></script>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
+            <img
+              class="site-brand-bar-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
+            />
+            <span class="site-brand-bar-text">yenkive</span>
+          </a>
+        </div>
+        <div class="wa-appbar has-center-title" id="wa-appbar" hidden>
+          <div class="wa-appbar-left">
+            <button type="button" id="nav-back-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="뒤로 가기" hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+          </div>
+          <div class="wa-appbar-center" id="center-title-wrap">
+            <h1 class="wa-page-title" id="center-page-title">Portrait</h1>
+          </div>
+          <div class="wa-appbar-actions">
+            <button type="button" id="album-sort-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="정렬 순서 변경" hidden></button>
+          </div>
+        </div>
+        <div id="nav-progress" class="nav-progress" aria-hidden="true"></div>
+      </header>
+
+      <main class="wa-main" id="wa-main">
+        <div id="status-banner" class="notice-banner" hidden></div>
+
+        <div id="active-tag-bar" class="active-tag-bar" hidden>
+          <button type="button" id="active-tag-btn" class="active-tag-pill"></button>
+        </div>
+
+        <div id="nav-loader" class="nav-loader" hidden aria-live="polite">
+          <div class="ios-spinner" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="nav-loader-text">Loading...</span>
+        </div>
+
+        <section id="archive-grid" class="chat-list" aria-live="polite"></section>
+
+        <div id="infinite-sentinel" class="infinite-sentinel" hidden aria-live="polite">
+          <div class="ios-spinner sm" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="infinite-sentinel-text">불러오는 중...</span>
+        </div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <p id="empty-desc">아직 등록된 항목이 없습니다.</p>
+          <a href="/admin" id="empty-upload-btn" class="btn btn-primary btn-sm" hidden>첫 항목 업로드하기</a>
+        </div>
+      </main>
+
+      <div id="page-loading-overlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="화면 불러오는 중">
+        <div class="ios-spinner" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="photo-lightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-label="사진 및 영상 보기">
+      <div class="lightbox-shell">
+        <button type="button" id="lightbox-close" class="icon-btn lightbox-back-btn" aria-label="닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+
+        <div class="lightbox-stage">
+          <img id="lightbox-img" src="" alt="" decoding="async" />
+          <video id="lightbox-video" playsinline controls preload="none" hidden></video>
+          <button type="button" id="lightbox-prev" class="lightbox-nav prev" aria-label="이전 사진">‹</button>
+          <button type="button" id="lightbox-next" class="lightbox-nav next" aria-label="다음 사진">›</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
 </html>

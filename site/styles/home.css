@@ -1,0 +1,308 @@
+.home-cal-header {
+  font-family: "DungGeunMo", sans-serif;
+}
+
+/* =========================================================
+   Pixel OS Home Screen (img.PNG Theme)
+   ========================================================= */
+body.is-home-screen .wa-appbar,
+body.is-home-screen .wa-tabbar {
+  display: none;
+}
+
+body.is-home-screen .wa-header {
+  background: #145ea8;
+}
+
+body.is-home-screen .mobile-shell {
+  position: relative;
+  z-index: 1;
+  background-color: var(--home-chrome-bottom-bg);
+}
+
+body.is-home-screen .wa-main {
+  padding: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: var(--home-chrome-bottom-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.home-os-view {
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.home-os-screen {
+  flex: 1;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-bottom-bg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+
+.home-os-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--home-chrome-top-bg);
+  background-image: url("/assets/home/wallpaper-main.png");
+  background-size: 100% 100%;
+  background-position: center top;
+  background-repeat: no-repeat;
+  padding-bottom: 14px;
+}
+
+
+/* 4-Column iOS Pixel Widget & App Grid (Apps Size Preserved, Tighter Side Margins) */
+.home-widget-grid {
+  width: min(88%, 356px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+  column-gap: 5.8%;
+  row-gap: clamp(10px, 2.6vw, 17px);
+  padding: clamp(14px, 3vw, 22px) 0 0;
+  align-items: center;
+}
+
+/* 2x2 Real-Time KST Calendar Widget */
+.home-calendar-widget {
+  grid-column: 1 / 3;
+  grid-row: 1 / 3;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 622 / 621;
+  container-type: inline-size;
+}
+
+.home-calendar-frame-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+.home-calendar-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+
+.home-cal-header {
+  position: absolute;
+  top: 4.5%;
+  left: 6.5%;
+  right: 6.5%;
+  height: 15.5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 3.2%;
+  color: #1e4d7b;
+  font-size: 9.2cqi;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.home-cal-body {
+  position: absolute;
+  top: 25.5%;
+  left: 5.5%;
+  right: 5.5%;
+  bottom: 5.2%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.5% 2% 2.5%;
+}
+
+.home-cal-dow-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  margin-bottom: 1.5%;
+}
+
+.home-cal-dow {
+  font-size: 6.2cqi;
+  font-weight: 700;
+  color: #111111;
+  line-height: 1.2;
+}
+
+.home-cal-dow.is-weekend {
+  font-weight: 400;
+  color: #2b3440;
+}
+
+.home-cal-days {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  row-gap: 1.5%;
+}
+
+.home-cal-day {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 6.6cqi;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.home-cal-day.is-weekend {
+  font-weight: 400;
+  color: #2b3440;
+}
+
+.home-cal-day > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 10.6cqi;
+  height: 10.6cqi;
+  border-radius: 3.2cqi;
+}
+
+.home-cal-day.is-today > span {
+  background: #145ea8;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.home-calendar-widget.is-six-weeks .home-cal-day {
+  font-size: 5.9cqi;
+}
+
+.home-calendar-widget.is-six-weeks .home-cal-day > span {
+  min-width: 9.2cqi;
+  height: 9.2cqi;
+}
+
+/* 1x1 Pixel App Icon Tiles */
+.home-app-tile {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, filter 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-app-tile:hover {
+  transform: translateY(-2px) scale(1.04);
+  filter: drop-shadow(0 4px 8px rgba(52, 118, 178, 0.22));
+}
+
+.home-app-tile:active {
+  transform: scale(0.93);
+}
+
+.home-app-tile:focus-visible {
+  outline: 2px solid #145ea8;
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+
+.home-app-tile img {
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.tile-instagram {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.tile-rednote {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.tile-setlog {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.tile-musics {
+  grid-column: 4;
+  grid-row: 2;
+}
+
+.tile-videos {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.tile-photos {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* 2x2 Cat Photo Widget */
+.home-photo-widget {
+  grid-column: 3 / 5;
+  grid-row: 3 / 5;
+  width: 100%;
+  aspect-ratio: 629 / 620;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-photo-widget img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+
+/* 숨겨진 관리자 나비: 마우스오버/클릭 시 어떠한 시각 효과도 표시하지 않음 */
+.home-dock-admin {
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-dock-admin:focus-visible {
+  outline: none;
+}
+

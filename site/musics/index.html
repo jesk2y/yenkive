@@ -5,21 +5,169 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#145ea8" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <title>yen.kive</title>
+    <title>yenkive</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="icon" type="image/png" sizes="64x64" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="shortcut icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
     <link rel="apple-touch-icon" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" />
-    <script>
-      (function () {
-        var path = window.location.pathname || "/";
-        var hash = window.location.hash || "";
-        window.location.replace("/?route=" + encodeURIComponent(path) + hash);
-      })();
-    </script>
-    <style>
-      html, body { margin: 0; min-height: 100vh; background-color: #000000; }
-      @media (pointer: coarse) { html, body { background-color: #145ea8; } }
-    </style>
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <link rel="stylesheet" href="/styles/common.css" />
+    <link rel="stylesheet" href="/styles/musics.css" />
+    <link rel="modulepreload" href="/modules/musics.js" />
   </head>
-  <body></body>
+  <body class="is-dark-theme" data-page="musics">
+    <script src="/theme-init.js"></script>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
+            <img
+              class="site-brand-bar-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
+            />
+            <span class="site-brand-bar-text">yenkive</span>
+          </a>
+        </div>
+        <div class="wa-appbar has-center-title" id="wa-appbar" hidden>
+          <div class="wa-appbar-left">
+            <button type="button" id="nav-back-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="뒤로 가기" hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+          </div>
+          <div class="wa-appbar-center" id="center-title-wrap">
+            <h1 class="wa-page-title" id="center-page-title">Musics</h1>
+          </div>
+          <div class="wa-appbar-actions">
+            <button type="button" id="album-sort-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="정렬 순서 변경" hidden></button>
+          </div>
+        </div>
+        <div id="nav-progress" class="nav-progress" aria-hidden="true"></div>
+      </header>
+
+      <main class="wa-main" id="wa-main">
+        <div id="status-banner" class="notice-banner" hidden></div>
+
+        <div id="active-tag-bar" class="active-tag-bar" hidden>
+          <button type="button" id="active-tag-btn" class="active-tag-pill"></button>
+        </div>
+
+        <div id="nav-loader" class="nav-loader" hidden aria-live="polite">
+          <div class="ios-spinner" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="nav-loader-text">Loading...</span>
+        </div>
+
+        <section id="archive-grid" class="chat-list" aria-live="polite"></section>
+
+        <div id="infinite-sentinel" class="infinite-sentinel" hidden aria-live="polite">
+          <div class="ios-spinner sm" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="infinite-sentinel-text">불러오는 중...</span>
+        </div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <p id="empty-desc">아직 등록된 항목이 없습니다.</p>
+          <a href="/admin" id="empty-upload-btn" class="btn btn-primary btn-sm" hidden>첫 항목 업로드하기</a>
+        </div>
+      </main>
+
+      <div id="page-loading-overlay" class="page-loading-overlay" role="status" aria-live="polite" aria-label="화면 불러오는 중">
+        <div class="ios-spinner" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- SoundCloud 하단 미니 플레이어 (재생 시 표시) -->
+      <div id="sc-mini-player" class="sc-mini-player" hidden>
+        <div id="sc-mini-progress-track" class="sc-mini-progress-track">
+          <div id="sc-mini-progress-fill" class="sc-mini-progress-fill"></div>
+        </div>
+        <div class="sc-mini-inner">
+          <div id="sc-mini-open-lyrics" class="sc-mini-open-zone" tabindex="0" role="button" aria-label="가사 보기">
+            <div class="sc-mini-cover">
+              <img id="sc-mini-cover-img" src="" alt="" decoding="async" />
+            </div>
+            <div class="sc-mini-meta">
+              <span id="sc-mini-title" class="sc-mini-title"></span>
+              <span id="sc-mini-sub" class="sc-mini-sub"></span>
+            </div>
+            <span class="sc-mini-lyrics-hint">가사</span>
+          </div>
+          <div class="sc-mini-controls">
+            <button type="button" id="sc-mini-prev" class="sc-mini-btn" aria-label="이전 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" id="sc-mini-toggle" class="sc-mini-btn play" aria-label="재생 또는 일시정지"></button>
+            <button type="button" id="sc-mini-next" class="sc-mini-btn" aria-label="다음 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button type="button" id="sc-mini-close" class="sc-mini-btn" aria-label="플레이어 닫기">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </div>
+        <audio id="sc-audio" preload="none"></audio>
+      </div>
+    </div>
+
+    <!-- SoundCloud 가사 시트 모달 -->
+    <div id="sc-lyrics-modal" class="sc-lyrics-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sc-lyrics-title">
+      <div class="sc-lyrics-shell">
+        <header class="sc-lyrics-header">
+          <button type="button" id="sc-lyrics-close" class="icon-btn" aria-label="가사 창 닫기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div class="sc-lyrics-cover">
+            <img id="sc-lyrics-cover-img" src="" alt="" decoding="async" />
+          </div>
+          <div class="sc-lyrics-head-info">
+            <h2 id="sc-lyrics-title" class="sc-lyrics-title"></h2>
+            <span id="sc-lyrics-artist" class="sc-lyrics-artist"></span>
+          </div>
+        </header>
+
+        <div id="sc-lyrics-body" class="sc-lyrics-body"></div>
+
+        <footer class="sc-lyrics-controls">
+          <div class="sc-lyrics-progress-wrap">
+            <div id="sc-lyrics-progress-track" class="sc-lyrics-progress-track">
+              <div id="sc-lyrics-progress-fill" class="sc-lyrics-progress-fill"></div>
+            </div>
+            <div class="sc-lyrics-times">
+              <span id="sc-lyrics-cur-time">0:00</span>
+              <span id="sc-lyrics-dur-time">0:12</span>
+            </div>
+          </div>
+          <div class="sc-lyrics-buttons">
+            <button type="button" id="sc-lyrics-prev" class="sc-lyrics-btn" aria-label="이전 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" id="sc-lyrics-toggle" class="sc-lyrics-btn play" aria-label="재생 또는 일시정지"></button>
+            <button type="button" id="sc-lyrics-next" class="sc-lyrics-btn" aria-label="다음 곡">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
 </html>

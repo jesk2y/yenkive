@@ -1,4 +1,5 @@
 const RETURN_URL_STORAGE_KEY = "yenkive_admin_return_url";
+const VALID_ADMIN_MODES = new Set(["hub", "write", "menus", "manage"]);
 
 export function resolveSameOriginReturnUrl(referrer, currentOrigin) {
   if (!referrer || !currentOrigin) return "";
@@ -23,6 +24,80 @@ export function isSameAdminSnapshot(a, b) {
   );
 }
 
+export function buildAdminUrlFromSnapshot(snapshot, basePath = "/admin") {
+  const mode = VALID_ADMIN_MODES.has(snapshot?.mode) ? snapshot.mode : "hub";
+  const params = new URLSearchParams();
+
+  if (mode === "menus") {
+    params.set("mode", "menus");
+  } else if (mode === "manage") {
+    params.set("mode", "manage");
+    if (snapshot?.manageChannel) {
+      params.set("channel", String(snapshot.manageChannel));
+    }
+  } else if (mode === "write") {
+    params.set("mode", "write");
+    if (snapshot?.editingId) {
+      params.set("edit", String(snapshot.editingId));
+    } else if (snapshot?.selectedChannel) {
+      params.set("channel", String(snapshot.selectedChannel));
+    }
+  }
+
+  const query = params.toString();
+  return query ? `${basePath}?${query}` : basePath;
+}
+
+export function parseAdminSnapshotFromSearch(search = "") {
+  const params = new URLSearchParams(search || "");
+  const rawMode = String(params.get("mode") || "").trim().toLowerCase();
+  const editId = String(params.get("edit") || "").trim();
+  const channel = String(params.get("channel") || "").trim();
+
+  if (editId) {
+    return {
+      mode: "write",
+      selectedChannel: channel || null,
+      editingId: editId,
+      manageChannel: null,
+    };
+  }
+
+  if (rawMode === "menus") {
+    return {
+      mode: "menus",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: null,
+    };
+  }
+
+  if (rawMode === "manage") {
+    return {
+      mode: "manage",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: channel || "photos",
+    };
+  }
+
+  if (rawMode === "write") {
+    return {
+      mode: "write",
+      selectedChannel: channel || null,
+      editingId: null,
+      manageChannel: null,
+    };
+  }
+
+  return {
+    mode: "hub",
+    selectedChannel: null,
+    editingId: null,
+    manageChannel: null,
+  };
+}
+
 export function createAdminNavController({
   windowObj = typeof window !== "undefined" ? window : null,
   documentObj = typeof document !== "undefined" ? document : null,
@@ -34,6 +109,14 @@ export function createAdminNavController({
   let currentIndex = -1;
 
   const isFileProtocol = () => windowObj?.location?.protocol === "file:";
+  const getBasePath = () => {
+    const p = String(windowObj?.location?.pathname || "/admin").replace(/\/+$/, "") || "/admin";
+    return p === "/admin" ? "/admin" : p;
+  };
+  const shouldSyncUrl = () => {
+    const p = String(windowObj?.location?.pathname || "").replace(/\/+$/, "");
+    return !isFileProtocol() && p === "/admin";
+  };
 
   function captureReturnUrl() {
     const origin = windowObj?.location?.origin || "";
@@ -79,7 +162,12 @@ export function createAdminNavController({
     navStack[currentIndex] = next;
     if (!isFileProtocol() && historyApi?.replaceState) {
       try {
-        historyApi.replaceState({ adminNav: true, idx: currentIndex, snapshot: next }, "");
+        const nextUrl = shouldSyncUrl() ? buildAdminUrlFromSnapshot(next, getBasePath()) : undefined;
+        historyApi.replaceState(
+          { adminNav: true, idx: currentIndex, snapshot: next },
+          "",
+          nextUrl
+        );
       } catch {
         // ignore history errors
       }
@@ -92,7 +180,8 @@ export function createAdminNavController({
     currentIndex = 0;
     if (!isFileProtocol() && historyApi?.replaceState) {
       try {
-        historyApi.replaceState({ adminNav: true, idx: 0, snapshot: norm }, "");
+        const nextUrl = shouldSyncUrl() ? buildAdminUrlFromSnapshot(norm, getBasePath()) : undefined;
+        historyApi.replaceState({ adminNav: true, idx: 0, snapshot: norm }, "", nextUrl);
       } catch {
         // ignore history errors
       }
@@ -109,7 +198,12 @@ export function createAdminNavController({
     currentIndex = navStack.length - 1;
     if (!isFileProtocol() && historyApi?.pushState) {
       try {
-        historyApi.pushState({ adminNav: true, idx: currentIndex, snapshot: norm }, "");
+        const nextUrl = shouldSyncUrl() ? buildAdminUrlFromSnapshot(norm, getBasePath()) : undefined;
+        historyApi.pushState(
+          { adminNav: true, idx: currentIndex, snapshot: norm },
+          "",
+          nextUrl
+        );
       } catch {
         // ignore history errors
       }
@@ -119,13 +213,24 @@ export function createAdminNavController({
 
   function handlePopState(event) {
     const st = event?.state;
-    if (!st || !st.adminNav) return false;
-    const idx = Number.isInteger(st.idx) ? st.idx : 0;
-    currentIndex = Math.max(0, idx);
-    const snapshot = normalizeSnapshot(st.snapshot || navStack[currentIndex]);
-    navStack[currentIndex] = snapshot;
-    onRestore(snapshot);
-    return true;
+    if (st && st.adminNav) {
+      const idx = Number.isInteger(st.idx) ? st.idx : 0;
+      currentIndex = Math.max(0, idx);
+      const snapshot = normalizeSnapshot(st.snapshot || navStack[currentIndex]);
+      navStack[currentIndex] = snapshot;
+      onRestore(snapshot);
+      return true;
+    }
+    if (shouldSyncUrl()) {
+      const parsed = normalizeSnapshot(
+        parseAdminSnapshotFromSearch(windowObj?.location?.search || "")
+      );
+      navStack = [parsed];
+      currentIndex = 0;
+      onRestore(parsed);
+      return true;
+    }
+    return false;
   }
 
   function goBack() {

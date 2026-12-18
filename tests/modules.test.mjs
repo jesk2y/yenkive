@@ -572,24 +572,40 @@ describe("pixel OS home screen & real-time KST calendar", () => {
     assert.equal(todayCells.length, 1);
     assert.equal(todayCells[0].day, 16);
 
-    // Home HTML contains all 6 app tiles, calendar, cat widget, and center butterfly admin link
+    // Home HTML contains all 6 app tiles as standard <a href> links, calendar, cat widget, and center butterfly admin link
     const htmlGuest = buildHomeScreenHtml({ isAdmin: false, now: beforeMidnight });
     assert.match(htmlGuest, /data-kst-date="2026-12-16"/);
     assert.match(htmlGuest, /12월/);
     assert.match(htmlGuest, /수요일/);
-    assert.match(htmlGuest, /data-home-app="instagram"/);
-    assert.match(htmlGuest, /data-home-app="rednote"/);
-    assert.match(htmlGuest, /data-home-app="setlog"/);
-    assert.match(htmlGuest, /data-home-app="videos"/);
-    assert.match(htmlGuest, /data-home-app="musics"/);
-    assert.match(htmlGuest, /data-home-app="photos"/);
+    assert.doesNotMatch(htmlGuest, /<button[^>]*data-home-app=/);
+    assert.match(htmlGuest, /<a href="\/sns\/instagram"[^>]*data-home-app="instagram"/);
+    assert.match(htmlGuest, /<a href="\/sns\/rednote"[^>]*data-home-app="rednote"/);
+    assert.match(htmlGuest, /<a href="\/sns\/setlog"[^>]*data-home-app="setlog"/);
+    assert.match(htmlGuest, /<a href="\/videos"[^>]*data-home-app="videos"/);
+    assert.match(htmlGuest, /<a href="\/musics"[^>]*data-home-app="musics"/);
+    assert.match(htmlGuest, /<a href="\/photos"[^>]*data-home-app="photos"/);
     assert.match(htmlGuest, /href="\/login"[^>]*data-home-admin="1"/);
 
     const htmlAdmin = buildHomeScreenHtml({ isAdmin: true, now: atMidnight });
     assert.match(htmlAdmin, /href="\/admin"[^>]*data-home-admin="1"/);
     assert.match(htmlAdmin, /data-kst-date="2026-12-17"/);
 
-    // App clicks route to the exact target pages with 300ms (0.3s) loading time
+    // On HTTP(S) pages, standard <a href> tiles delegate to native browser navigation (returns false)
+    const origWindow = globalThis.window;
+    globalThis.window = { location: { protocol: "https:" } };
+    try {
+      const httpAnchorTarget = {
+        closest: (sel) =>
+          sel === "[data-home-app]"
+            ? { dataset: { homeApp: "musics" }, getAttribute: (k) => (k === "href" ? "/musics" : null) }
+            : null,
+      };
+      assert.equal(handleHomeInteraction({}, httpAnchorTarget), false);
+    } finally {
+      globalThis.window = origWindow;
+    }
+
+    // Fallback (file: or non-href environments) still routes to the exact target pages with 300ms loading time
     const calls = [];
     const fakeCtx = {
       openHomeSnsApp: (platform, opts) => calls.push(`sns:${platform}:${opts?.loadingMs}`),
@@ -665,10 +681,11 @@ describe("pixel OS home screen & real-time KST calendar", () => {
 
     // Verify hidden admin butterfly has no hover effect or tooltip, and IG channel hides top bar title
     assert.doesNotMatch(htmlGuest, /data-home-admin="1"[^>]*title=/);
-    const cssText = fs.readFileSync("site/styles.css", "utf8");
-    assert.doesNotMatch(cssText, /\.home-dock-admin:hover/);
-    assert.match(cssText, /body\.is-ig-channel \.mobile-shell::before/);
-    assert.match(cssText, /body\.is-ig-channel \.wa-appbar-center/);
+    const homeCssText = fs.readFileSync("site/styles/home.css", "utf8");
+    const igCssText = fs.readFileSync("site/styles/instagram.css", "utf8");
+    assert.doesNotMatch(homeCssText, /\.home-dock-admin:hover/);
+    assert.match(igCssText, /body\.is-ig-channel \.mobile-shell::before/);
+    assert.match(igCssText, /body\.is-ig-channel \.wa-appbar-center/);
 
     // Verify stopMusicPlayer pauses audio and hides mini player & lyrics modal
     const { stopMusicPlayer } = await importProjectModule("site/modules/musics.js");
@@ -750,12 +767,12 @@ describe("pixel OS home screen & real-time KST calendar", () => {
     assert.match(detailGrid.innerHTML, /<span class="photo-video-duration">00\.02<\/span>/);
 
     // Lightbox has no header/title/counter and keeps only close (X) button + video support
-    const freshIndexHtml = fs.readFileSync("site/index.html", "utf8");
-    assert.doesNotMatch(freshIndexHtml, /id="lightbox-title"/);
-    assert.doesNotMatch(freshIndexHtml, /id="lightbox-counter"/);
-    assert.match(freshIndexHtml, /id="lightbox-close"[^>]*lightbox-back-btn/);
-    assert.match(freshIndexHtml, /id="lightbox-close"[\s\S]*?M18 6 6 18M6 6l12 12/);
-    assert.match(freshIndexHtml, /id="lightbox-video"/);
+    const photosHtml = fs.readFileSync("site/photos/index.html", "utf8");
+    assert.doesNotMatch(photosHtml, /id="lightbox-title"/);
+    assert.doesNotMatch(photosHtml, /id="lightbox-counter"/);
+    assert.match(photosHtml, /id="lightbox-close"[^>]*lightbox-back-btn/);
+    assert.match(photosHtml, /id="lightbox-close"[\s\S]*?M18 6 6 18M6 6l12 12/);
+    assert.match(photosHtml, /id="lightbox-video"/);
   });
 });
 
@@ -802,7 +819,7 @@ describe("photo categories, lightbox X, instagram badge removal, admin back nav 
       "site/admin-modules/channel-forms.js"
     );
 
-    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    const adminHtml = fs.readFileSync("site/admin/index.html", "utf8");
     assert.match(adminHtml, /id="f-photo-album-new"/);
     assert.match(adminHtml, /id="photo-album-add-btn"/);
     assert.match(adminHtml, /id="photo-album-delete-btn"/);
@@ -830,7 +847,7 @@ describe("photo categories, lightbox X, instagram badge removal, admin back nav 
       "site/admin-modules/admin-nav.js"
     );
 
-    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    const adminHtml = fs.readFileSync("site/admin/index.html", "utf8");
     assert.match(adminHtml, /id="admin-back-btn"/);
     assert.doesNotMatch(adminHtml, /<a href="\/"[^>]*appbar-circle-btn/);
 
@@ -909,7 +926,7 @@ describe("photo categories, lightbox X, instagram badge removal, admin back nav 
     const { createAdminNavController } = await importProjectModule("site/admin-modules/admin-nav.js");
     const { getDefaultSiteMenus } = await importProjectModule("site/shared.js");
 
-    const adminHtml = fs.readFileSync("site/login/index.html", "utf8");
+    const adminHtml = fs.readFileSync("site/admin/index.html", "utf8");
     assert.match(adminHtml, /id="manage-channel-tabs"/);
     for (const [ch, label] of [
       ["photos", "photos"],
@@ -1413,7 +1430,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     for (const file of htmlFiles) {
       const html = fs.readFileSync(file, "utf8");
       assert.match(html, /<meta[^>]+name="viewport"[^>]+viewport-fit=cover/, `${file} missing viewport-fit=cover`);
-      const expectedThemeColor = file.endsWith(path.join("login", "index.html")) ? "#b9e4fa" : "#145ea8";
+      const expectedThemeColor = "#145ea8";
       assert.match(
         html,
         new RegExp(`<meta[^>]+name="theme-color"[^>]+content="${expectedThemeColor}"`),
@@ -1424,55 +1441,63 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
         /<meta[^>]+name="apple-mobile-web-app-status-bar-style"[^>]+content="default"/,
         `${file} missing apple-mobile-web-app-status-bar-style=default`
       );
+      assert.match(html, /<script src="\/theme-init\.js"><\/script>/, `${file} should load shared /theme-init.js`);
       assert.doesNotMatch(html, /linear-gradient\(/, `${file} should not use split linear-gradient`);
     }
 
     const indexHtml = fs.readFileSync("site/index.html", "utf8");
     assert.match(indexHtml, /<meta name="theme-color" content="#145ea8"/);
-    assert.match(indexHtml, /window\.matchMedia\("\(pointer: coarse\)"\)\.matches/);
-    assert.match(indexHtml, /var themeColor = "#145ea8"/);
-    assert.match(indexHtml, /var bottomBg = isDark \|\| isIgChannel \? "#0f0f12" : "#ffffff"/);
-    assert.match(indexHtml, /var outerBg = !isTouchDevice \? "#000000" : isHome \? themeColor : bottomBg/);
+
+    const themeInitJs = fs.readFileSync("site/theme-init.js", "utf8");
+    assert.match(themeInitJs, /MOBILE_CHROME_MEDIA_QUERY = "\(pointer: coarse\)"/);
+    assert.match(themeInitJs, /brandTopBar:\s*"#145ea8"/);
+    assert.doesNotMatch(themeInitJs, /loginSky/);
+    assert.match(themeInitJs, /darkBottom:\s*"#0f0f12"/);
+    assert.match(themeInitJs, /desktopOuter:\s*"#000000"/);
+    assert.match(themeInitJs, /isDarkTab \|\| isIgChannel\s*\?\s*COLORS\.darkBottom\s*:\s*COLORS\.lightBottom/);
+    assert.match(themeInitJs, /!isTouchDevice\s*\?\s*COLORS\.desktopOuter/);
   });
 
   it("keeps PC outer background black, preserves home/login, keeps theme-color blue, and syncs non-home/login outer-bg to theme bottom", async () => {
     const fs = await import("node:fs");
 
     const appJs = fs.readFileSync("site/app.js", "utf8");
-    assert.match(appJs, /MOBILE_CHROME_MEDIA_QUERY = "\(pointer: coarse\)"/);
-    assert.match(appJs, /brandTopBar:\s*"#145ea8"/);
-    assert.match(appJs, /lightBottom:\s*"#ffffff"/);
-    assert.match(appJs, /darkBottom:\s*"#0f0f12"/);
-    assert.match(appJs, /desktopOuter:\s*"#000000"/);
+    const themeInitJs = fs.readFileSync("site/theme-init.js", "utf8");
+    assert.match(themeInitJs, /MOBILE_CHROME_MEDIA_QUERY = "\(pointer: coarse\)"/);
+    assert.match(themeInitJs, /brandTopBar:\s*"#145ea8"/);
+    assert.match(themeInitJs, /lightBottom:\s*"#ffffff"/);
+    assert.match(themeInitJs, /darkBottom:\s*"#0f0f12"/);
+    assert.match(themeInitJs, /desktopOuter:\s*"#000000"/);
+    assert.match(themeInitJs, /document\.documentElement\.style\.setProperty\("--bottom-chrome-bg", bottomBg\)/);
+    assert.match(themeInitJs, /document\.documentElement\.style\.backgroundColor = outerBg/);
+    assert.match(themeInitJs, /document\.body\.style\.backgroundColor = outerBg/);
     assert.doesNotMatch(appJs, /resolveMobileChromeColor/);
     assert.doesNotMatch(appJs, /#b9e4fa/);
     assert.doesNotMatch(appJs, /linear-gradient\(/);
     assert.match(appJs, /function syncMobileThemeChrome\(/);
-    assert.match(appJs, /const themeColor = MOBILE_CHROME_COLORS\.brandTopBar/);
-    assert.match(
-      appJs,
-      /const outerBg = !isTouchMobileDevice\(\)\s*\?\s*MOBILE_CHROME_COLORS\.desktopOuter\s*:\s*isHomeScreen\s*\?\s*MOBILE_CHROME_COLORS\.brandTopBar\s*:\s*bottomBg/
-    );
-    assert.match(appJs, /document\.documentElement\.style\.setProperty\("--bottom-chrome-bg", bottomBg\)/);
-    assert.match(appJs, /document\.documentElement\.style\.backgroundColor = outerBg/);
-    assert.match(appJs, /document\.body\.style\.backgroundColor = outerBg/);
+    assert.match(appJs, /window\.__yenkiveTheme\.applyChromeTheme\(/);
     assert.match(appJs, /syncMobileThemeChrome\(\{ isHomeScreen, isDarkTab, isIgChannel \}\)/);
 
     const loginHtml = fs.readFileSync("site/login/index.html", "utf8");
-    assert.match(loginHtml, /var themeColor = isLogin \? "#b9e4fa" : "#145ea8"/);
-    assert.match(loginHtml, /var outerBg = !isTouchDevice \? "#000000" : isLogin \? themeColor : "#ffffff"/);
+    assert.match(loginHtml, /<body class="is-login-screen" data-page="login">/);
+    assert.match(loginHtml, /<script src="\/theme-init\.js"><\/script>/);
+    const adminHtml = fs.readFileSync("site/admin/index.html", "utf8");
+    assert.match(adminHtml, /<body data-page="admin">/);
+    assert.match(adminHtml, /<script src="\/theme-init\.js"><\/script>/);
+    assert.match(themeInitJs, /var themeColor = COLORS\.brandTopBar;/);
+    assert.match(themeInitJs, /isLoginScreen\s*\?\s*themeColor\s*:\s*COLORS\.lightBottom/);
 
     const adminJs = fs.readFileSync("site/admin.js", "utf8");
-    assert.match(adminJs, /const themeColor = isLoginScreen \? "#b9e4fa" : "#145ea8"/);
-    assert.match(adminJs, /const outerBg = !isTouchDevice \? "#000000" : isLoginScreen \? themeColor : "#ffffff"/);
+    assert.match(adminJs, /window\.__yenkiveTheme\.applyChromeTheme\(\{\s*isLoginPage:\s*true,\s*isLoginScreen:\s*false,/);
     assert.doesNotMatch(adminJs, /linear-gradient\(/);
 
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/common.css", "utf8");
+    const homeCss = fs.readFileSync("site/styles/home.css", "utf8");
     assert.match(css, /:root\s*\{[\s\S]*?--outer-bg:\s*#000000;/);
     assert.match(css, /:root\s*\{[\s\S]*?--brand-topbar-bg:\s*#145ea8;/);
     assert.match(css, /:root\s*\{[\s\S]*?--bottom-chrome-bg:\s*#ffffff;/);
     assert.doesNotMatch(css, /body:not\(\.is-dark-theme\)\s*\{\s*background:\s*linear-gradient/);
-    assert.doesNotMatch(css, /body\.is-home-screen[\s\S]{0,200}linear-gradient\(/);
+    assert.doesNotMatch(homeCss, /body\.is-home-screen[\s\S]{0,200}linear-gradient\(/);
     assert.doesNotMatch(css, /body:not\(\.is-home-screen\):not\(\.is-login-screen\)::after/);
     assert.doesNotMatch(css, /@media \(max-width: 768px\)/);
     assert.match(css, /--home-chrome-top-bg:\s*#b9e4fa/);
@@ -1495,15 +1520,16 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     );
     assert.match(
       css,
-      /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-login-screen\s*\{\s*--outer-bg:\s*var\(--home-chrome-top-bg\);\s*\}/
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-login-screen\s*\{\s*--outer-bg:\s*var\(--brand-topbar-bg\);\s*\}/
     );
     assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;[\s\S]*?env\(safe-area-inset-top/);
-    assert.match(css, /\.home-os-main\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\)/);
+    assert.match(homeCss, /\.home-os-main\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\)/);
     assert.match(css, /\.home-os-dock\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-bottom-bg\)/);
     assert.match(css, /html\s*\{[\s\S]*?touch-action:\s*manipulation;/);
     assert.match(css, /body\s*\{[\s\S]*?touch-action:\s*manipulation;/);
     assert.match(css, /\.wa-appbar\s*\{[\s\S]*?env\(safe-area-inset-top/);
-    assert.match(css, /\.home-os-statusbar\s*\{[\s\S]*?env\(safe-area-inset-top/);
+    assert.doesNotMatch(css, /\.home-os-statusbar/);
+    assert.doesNotMatch(css, /\.home-status-/);
     assert.match(css, /\.wa-tabbar\s*\{[\s\S]*?env\(safe-area-inset-bottom/);
     assert.match(css, /\.home-os-dock\s*\{[\s\S]*?env\(safe-area-inset-bottom/);
   });
@@ -1605,7 +1631,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(grid.innerHTML, /data-ig-highlight="fresh"[\s\S]*?<span class="ig-highlight-ring">/);
     assert.match(grid.innerHTML, /data-ig-highlight="stale"[\s\S]*?<span class="ig-highlight-ring is-inactive">/);
 
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/instagram.css", "utf8");
     assert.match(css, /\.ig-highlight-ring\.is-inactive\s*\{\s*background:\s*#c7c7cc;/);
   });
 
@@ -1615,16 +1641,27 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     const { renderRednotePostDetail } = await importProjectModule("site/modules/rednote.js");
 
     const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
+    const setlogHtml = fs.readFileSync("site/sns/setlog/index.html", "utf8");
+    const photosHtml = fs.readFileSync("site/photos/index.html", "utf8");
     assert.match(indexHtml, /<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin \/>/);
-    assert.match(indexHtml, /<video id="story-video"[^>]*preload="none"/);
-    assert.match(indexHtml, /<video id="clip-video"[^>]*preload="none"/);
-    assert.match(indexHtml, /<video id="lightbox-video"[^>]*preload="none"/);
+    assert.match(igHtml, /<video id="story-video"[^>]*preload="none"/);
+    assert.match(igHtml, /<video id="clip-video"[^>]*preload="none"/);
+    assert.match(setlogHtml, /<video id="clip-video"[^>]*preload="none"/);
+    assert.match(photosHtml, /<video id="lightbox-video"[^>]*preload="none"/);
 
-    const css = fs.readFileSync("site/styles.css", "utf8");
-    assert.match(css, /contain:\s*layout style;/);
+    for (const cssPath of [
+      "site/styles/instagram.css",
+      "site/styles/rednote.css",
+      "site/styles/musics.css",
+      "site/styles/photos.css",
+    ]) {
+      const css = fs.readFileSync(cssPath, "utf8");
+      assert.match(css, /contain:\s*layout style;/, `${cssPath} missing containment optimization`);
+    }
 
     const appJs = fs.readFileSync("site/app.js", "utf8");
-    assert.match(appJs, /Promise\.all\(\[dataPromise, menusPromise, authPromise\]\)/);
+    assert.match(appJs, /Promise\.all\(\[\s*modulePromise,\s*dataPromise,\s*menusPromise,\s*authPromise,?\s*\]\)/);
 
     const setlogJs = fs.readFileSync("site/modules/setlog.js", "utf8");
     assert.match(setlogJs, /scrollRafId = requestAnimationFrame\(processScrollFrame\)/);
@@ -1808,9 +1845,9 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.doesNotMatch(fakeGrid.innerHTML, /class="home-loading-overlay"/);
     stopHomeCalendarAutoRefresh();
 
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/common.css", "utf8");
     assert.match(css, /\.home-loading-overlay,\s*\.page-loading-overlay\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/);
-    assert.match(css, /\.home-loading-overlay,\s*body\.is-home-screen \.page-loading-overlay\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\);/);
+    assert.match(css, /\.home-loading-overlay,\s*body\.is-home-screen \.page-loading-overlay\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-bottom-bg\);/);
     assert.match(css, /\.home-loading-overlay\.is-hidden,\s*\.page-loading-overlay\.is-hidden\s*\{[\s\S]*?opacity:\s*0;/);
   });
 
@@ -1974,13 +2011,13 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     );
     assert.equal(stalledRes.timedOut, true);
 
-    // 5) index.html, app.js and styles.css wire up #page-loading-overlay cleanly
+    // 5) index.html, app.js and styles/common.css wire up #page-loading-overlay cleanly
     const indexHtml = fs.readFileSync("site/index.html", "utf8");
     assert.match(indexHtml, /id="page-loading-overlay"[^>]*class="page-loading-overlay"/);
     const appJs = fs.readFileSync("site/app.js", "utf8");
     assert.match(appJs, /createPageLoaderController/);
     assert.match(appJs, /pageLoader\.waitAndReveal\(getCurrentViewLoaderOptions\(\)\)/);
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/common.css", "utf8");
     assert.match(css, /\.page-loading-overlay\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/);
     assert.match(css, /body\.is-dark-theme \.page-loading-overlay/);
   });
@@ -1993,14 +2030,14 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     } = await importProjectModule("site/modules/instagram.js");
 
     // 1) Arrow buttons and 3D cube wrappers removed; tap zones & z-index preserved
-    const indexHtml = fs.readFileSync("site/index.html", "utf8");
-    assert.doesNotMatch(indexHtml, /id="story-prev-btn"/);
-    assert.doesNotMatch(indexHtml, /id="story-next-btn"/);
-    assert.doesNotMatch(indexHtml, /story-cube/);
-    assert.match(indexHtml, /id="story-prev"[^>]*class="story-tap prev"/);
-    assert.match(indexHtml, /id="story-next"[^>]*class="story-tap next"/);
+    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
+    assert.doesNotMatch(igHtml, /id="story-prev-btn"/);
+    assert.doesNotMatch(igHtml, /id="story-next-btn"/);
+    assert.doesNotMatch(igHtml, /story-cube/);
+    assert.match(igHtml, /id="story-prev"[^>]*class="story-tap prev"/);
+    assert.match(igHtml, /id="story-next"[^>]*class="story-tap next"/);
 
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/instagram.css", "utf8");
     assert.doesNotMatch(css, /\.story-nav-btn/);
     assert.doesNotMatch(css, /\.story-cube/);
     assert.doesNotMatch(css, /preserve-3d/);
@@ -2259,7 +2296,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
 
   it("handles SoundCloud lyric tap highlight without hover/focus residue and keeps Screen Wake Lock active for audio playback", async () => {
     const fs = await import("node:fs");
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/musics.css", "utf8");
     assert.match(
       css,
       /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{\s*\.sc-lyric-line:hover\s*\{/
@@ -2461,12 +2498,16 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
   it("applies sky-blue retro pixel OS styling to login screen only while keeping admin workspace untouched", async () => {
     const fs = await import("node:fs");
     const loginHtml = fs.readFileSync("site/login/index.html", "utf8");
+    const adminHtml = fs.readFileSync("site/admin/index.html", "utf8");
     const adminJs = fs.readFileSync("site/admin.js", "utf8");
-    const css = fs.readFileSync("site/styles.css", "utf8");
+    const css = fs.readFileSync("site/styles/login.css", "utf8");
 
-    // Login HTML has sky-blue theme-color, pixel OS layout, butterfly dock, simplified card without titlebar/emblem/sub, and preserves all form IDs & admin workspace
-    assert.match(loginHtml, /<meta name="theme-color" content="#b9e4fa"/);
+    // Login HTML has blue brand theme-color, pixel OS layout, butterfly dock, simplified card without statusbar or admin workspace
+    assert.match(loginHtml, /<meta name="theme-color" content="#145ea8"/);
+    assert.match(loginHtml, /<body class="is-login-screen" data-page="login">/);
     assert.match(loginHtml, /class="login-os-screen"/);
+    assert.doesNotMatch(loginHtml, /class="home-os-statusbar"/);
+    assert.doesNotMatch(loginHtml, /home-status-time/);
     assert.doesNotMatch(loginHtml, /class="login-pixel-titlebar"/);
     assert.doesNotMatch(loginHtml, /YEN\.KIVE LOGIN/);
     assert.doesNotMatch(loginHtml, /class="login-pixel-emblem"/);
@@ -2477,65 +2518,108 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(loginHtml, /id="login-pw"/);
     assert.match(loginHtml, /id="gate-login-btn"/);
     assert.match(loginHtml, /\/assets\/home\/dock-butterfly-blue\.png/);
-    assert.match(loginHtml, /id="admin-workspace" hidden/);
+    assert.match(loginHtml, /<script type="module" src="\/login\.js"><\/script>/);
+    assert.doesNotMatch(loginHtml, /id="admin-workspace"/);
+    assert.doesNotMatch(loginHtml, /src="\/admin\.js"/);
 
-    // admin.js toggles is-login-screen strictly based on !loggedIn
-    assert.match(adminJs, /function syncLoginChromeTheme\(isLoginScreen\)/);
-    assert.match(adminJs, /document\.body\.classList\.toggle\("is-login-screen", isLoginScreen\)/);
-    assert.match(adminJs, /syncLoginChromeTheme\(!loggedIn\)/);
+    // Admin HTML is standalone with blue brand theme-color and admin workspace only
+    assert.match(adminHtml, /<meta name="theme-color" content="#145ea8"/);
+    assert.match(adminHtml, /<body data-page="admin">/);
+    assert.match(adminHtml, /id="admin-workspace"/);
+    assert.match(adminHtml, /<script type="module" src="\/admin\.js"><\/script>/);
+    assert.doesNotMatch(adminHtml, /id="login-form"/);
+    assert.doesNotMatch(adminHtml, /src="\/login\.js"/);
 
-    // CSS applies wallpaper-main.png & DungGeunMo scoped to login screen without affecting admin workspace
-    assert.match(css, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
+    // admin.js keeps admin chrome theme non-login
+    assert.match(adminJs, /function syncAdminChromeTheme\(\)/);
+    assert.match(adminJs, /isLoginScreen:\s*false/);
+
+    // CSS shows blue brand header and applies wallpaper-main.png & DungGeunMo scoped to login screen without affecting admin workspace
+    assert.match(css, /body\.is-login-screen \.wa-header\s*\{\s*background:\s*#145ea8;/);
+    assert.doesNotMatch(css, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
     assert.match(css, /\.login-os-main\s*\{[\s\S]*?url\("\/assets\/home\/wallpaper-main\.png"\)/);
     assert.match(css, /\.login-page \.login-card\s*\{[\s\S]*?border:\s*2px solid #5aa3e0;/);
     assert.match(css, /\.login-page \.login-input\s*\{[\s\S]*?font-family:\s*"DungGeunMo"/);
     assert.match(css, /\.login-page \.login-submit-btn\s*\{[\s\S]*?background:\s*#145ea8;/);
   });
 
-  it("removes home statusbar time row and shows global blue yenkive brand bar routing to /home on all pages except login and detail modals", async () => {
+  it("removes all statusbar time rows and shows global blue yenkive brand bar routing to / on all pages including login", async () => {
     const fs = await import("node:fs");
     const { buildHomeScreenHtml } = await importProjectModule("site/modules/home.js");
 
-    // Home screen no longer renders the status bar time row (7:21 / 100%)
+    // Neither home nor login renders the legacy status bar time row (7:21 / 100%)
     const homeHtml = buildHomeScreenHtml({ isAdmin: false, now: new Date("2026-12-17T03:00:00.000Z") });
     assert.doesNotMatch(homeHtml, /class="home-os-statusbar"/);
     assert.doesNotMatch(homeHtml, /home-status-time/);
+    const loginHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.doesNotMatch(loginHtml, /class="home-os-statusbar"/);
+    assert.doesNotMatch(loginHtml, /home-status-time/);
+    assert.doesNotMatch(loginHtml, /7:21/);
 
-    // Global blue brand bar (.site-brand-bar) exists in index, login/admin, and 404 pages with /home link
-    for (const htmlPath of ["site/index.html", "site/login/index.html", "site/404.html"]) {
+    // Global blue brand bar (.site-brand-bar) is inlined directly in all HTML pages without extra JS module FOUC
+    assert.equal(fs.existsSync("site/modules/brand-bar.js"), false, "brand-bar.js should be removed after HTML inlining");
+    assert.equal(fs.existsSync("site/home/index.html"), false, "duplicate site/home/index.html should be removed");
+    for (const htmlPath of [
+      "site/index.html",
+      "site/musics/index.html",
+      "site/photos/index.html",
+      "site/videos/index.html",
+      "site/sns/index.html",
+      "site/sns/instagram/index.html",
+      "site/sns/instagram/reels/index.html",
+      "site/sns/instagram/channel/index.html",
+      "site/sns/rednote/index.html",
+      "site/sns/setlog/index.html",
+      "site/login/index.html",
+      "site/admin/index.html",
+      "site/404.html",
+    ]) {
       const html = fs.readFileSync(htmlPath, "utf8");
       assert.match(html, /class="site-brand-bar"/, `${htmlPath} missing .site-brand-bar`);
-      assert.match(html, /href="\/home"[^>]*class="site-brand-bar-link"/, `${htmlPath} missing /home link`);
+      assert.match(html, /href="\/"[^>]*class="site-brand-bar-link"/, `${htmlPath} missing / link`);
       assert.match(html, /1f98b\.png/, `${htmlPath} missing butterfly icon`);
       assert.match(html, /<span class="site-brand-bar-text">yenkive<\/span>/, `${htmlPath} missing yenkive label`);
+      assert.doesNotMatch(html, /brand-bar\.js/, `${htmlPath} should not load brand-bar.js`);
     }
 
-    // CSS displays brand bar on home (hiding only appbar/tabbar), hides header on login, and keeps full-screen detail modals above header
-    const css = fs.readFileSync("site/styles.css", "utf8");
-    assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;/);
-    assert.match(css, /\.wa-appbar\.has-bottom-divider\s*\{\s*border-bottom:\s*1px solid rgba\(0, 0, 0, 0\.08\);/);
-    assert.match(css, /body\.is-home-screen \.wa-appbar,\s*body\.is-home-screen \.wa-tabbar\s*\{\s*display:\s*none;/);
-    assert.doesNotMatch(css, /body\.is-home-screen \.wa-header,/);
-    assert.match(css, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
-    assert.match(css, /body\.is-ig-channel \.site-brand-bar\s*\{\s*pointer-events:\s*auto;/);
+    // CSS displays brand bar on home and login, removes legacy statusbar CSS, and keeps full-screen detail modals above header
+    const commonCss = fs.readFileSync("site/styles/common.css", "utf8");
+    const homeCss = fs.readFileSync("site/styles/home.css", "utf8");
+    const loginCss = fs.readFileSync("site/styles/login.css", "utf8");
+    const igCss = fs.readFileSync("site/styles/instagram.css", "utf8");
+    const setlogCss = fs.readFileSync("site/styles/setlog.css", "utf8");
+    assert.match(commonCss, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;/);
+    assert.doesNotMatch(commonCss, /\.home-os-statusbar/);
+    assert.doesNotMatch(commonCss, /\.home-status-/);
+    assert.match(commonCss, /\.wa-appbar\.has-bottom-divider\s*\{\s*border-bottom:\s*1px solid rgba\(0, 0, 0, 0\.08\);/);
+    assert.match(homeCss, /body\.is-home-screen \.wa-appbar,\s*body\.is-home-screen \.wa-tabbar\s*\{\s*display:\s*none;/);
+    assert.doesNotMatch(homeCss, /body\.is-home-screen \.wa-header,/);
+    assert.match(loginCss, /body\.is-login-screen \.wa-header\s*\{\s*background:\s*#145ea8;/);
+    assert.doesNotMatch(loginCss, /body\.is-login-screen \.wa-header\s*\{\s*display:\s*none;/);
+    assert.match(igCss, /body\.is-ig-channel \.site-brand-bar\s*\{\s*pointer-events:\s*auto;/);
 
-    // app.js routes home tab and brandHomeLink clicks directly to /home, and applies divider for Instagram/Rednote/Setlog
+    // app.js routes home tab and brandHomeLink clicks directly to /, and applies divider for Instagram/Rednote/Setlog
     const appJs = fs.readFileSync("site/app.js", "utf8");
-    assert.match(appJs, /if \(state\.activeTab === "home"\) return "\/home";/);
+    assert.match(appJs, /if \(state\.activeTab === "home"\) return "\/";/);
     assert.match(appJs, /els\.brandHomeLink\?\.addEventListener\("click"/);
     assert.match(appJs, /\["instagram", "rednote", "setlog"\]\.includes\(state\.selectedSnsPlatform\)/);
     assert.match(appJs, /classList\.toggle\("has-bottom-divider", showSnsDivider\)/);
 
     // Clip modal (IG channel & Setlog video viewer) has no top/bottom bars and anchors X close button inside .clip-shell top-left
-    const indexHtml = fs.readFileSync("site/index.html", "utf8");
-    const clipModalHtml = indexHtml.slice(indexHtml.indexOf('id="clip-modal"'), indexHtml.indexOf('id="photo-lightbox"'));
-    assert.doesNotMatch(clipModalHtml, /class="lightbox-header"/);
-    assert.doesNotMatch(clipModalHtml, /class="clip-caption-footer"/);
-    assert.doesNotMatch(clipModalHtml, /id="clip-timer"/);
-    assert.match(clipModalHtml, /id="clip-close"[^>]*lightbox-back-btn/);
-    assert.match(clipModalHtml, /M18 6 6 18M6 6l12 12/);
-    assert.doesNotMatch(css, /#clip-modal\.is-setlog-clip #clip-close\s*\{[\s\S]*?position:\s*fixed;/);
-    assert.match(css, /\.clip-shell\s*\{[\s\S]*?position:\s*relative;/);
+    for (const clipPagePath of ["site/sns/instagram/index.html", "site/sns/setlog/index.html"]) {
+      const clipPageHtml = fs.readFileSync(clipPagePath, "utf8");
+      const clipModalHtml = clipPageHtml.slice(
+        clipPageHtml.indexOf('id="clip-modal"'),
+        clipPageHtml.indexOf('id="photo-lightbox"')
+      );
+      assert.doesNotMatch(clipModalHtml, /class="lightbox-header"/);
+      assert.doesNotMatch(clipModalHtml, /class="clip-caption-footer"/);
+      assert.doesNotMatch(clipModalHtml, /id="clip-timer"/);
+      assert.match(clipModalHtml, /id="clip-close"[^>]*lightbox-back-btn/);
+      assert.match(clipModalHtml, /M18 6 6 18M6 6l12 12/);
+    }
+    assert.doesNotMatch(setlogCss, /#clip-modal\.is-setlog-clip #clip-close\s*\{[\s\S]*?position:\s*fixed;/);
+    assert.match(commonCss, /\.clip-shell\s*\{[\s\S]*?position:\s*relative;/);
   });
 
   it("clears IG channel chat DOM before scrolling/toggling class and renders synchronously on back navigation", async () => {
@@ -2543,20 +2627,20 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     const appJs = fs.readFileSync("site/app.js", "utf8");
     const setlogJs = fs.readFileSync("site/modules/setlog.js", "utf8");
 
-    // goBackFromSubmenu clears channel DOM before updateAppBar & scrollMainToTop and renders with 0ms delay
+    // goBackFromSubmenu clears channel DOM before navigating back and renders with 0ms delay on direct-entry fallback
     assert.match(
       appJs,
-      /if \(state\.activeTab === "sns" && state\.selectedSnsPlatform === "instagram" && state\.igChannelOpen\)\s*\{\s*detachChatLogScroll\(\);\s*clearGridForExit\(\);\s*state\.igChannelOpen = false;\s*updateAppBar\(\);\s*syncUrlPath\("push"\);\s*scrollMainToTop\("instant"\);\s*runWithTransition\(\(\) => renderGrid\(\), 0\);/
+      /if \(state\.activeTab === "sns" && state\.selectedSnsPlatform === "instagram" && state\.igChannelOpen\)\s*\{\s*detachChatLogScroll\(\);\s*clearGridForExit\(\);\s*navigateBackWithinPage\(\(\) => \{\s*state\.igChannelOpen = false;\s*updateAppBar\(\);\s*syncUrlPath\("replace"\);\s*scrollMainToTop\("instant"\);\s*runWithTransition\(\(\) => renderGrid\(\), 0\);/
     );
 
     // applyRouteFromLocation & popstate clear chat DOM before updateAppBar and render immediately when cached
     assert.match(
       appJs,
-      /if \(wasChatLog && !isChatLogViewActive\(\)\)\s*\{\s*clearGridForExit\(\);\s*scrollMainToTop\("instant"\);\s*\}\s*renderMainTabbar\(\);\s*updateAppBar\(\);/
+      /if \(wasChatLog && !isChatLogViewActive\(\)\)\s*\{\s*clearGridForExit\(\);\s*scrollMainToTop\("instant"\);\s*\}\s*updateAppBar\(\);/
     );
     assert.match(
       appJs,
-      /window\.addEventListener\("popstate", async \(\) => \{\s*applyRouteFromLocation\(\{ syncUrl: false \}\);[\s\S]*?if \(isCurrentChannelDataReady\(\) && !hasPendingDetailSlug\)\s*\{\s*renderGrid\(\);\s*return;\s*\}/
+      /window\.addEventListener\("popstate", async \(e\) => \{\s*inPageHistoryDepth = Number\.isInteger\(e\?\.state\?\.inPageDepth\) \? e\.state\.inPageDepth : 0;\s*applyRouteFromLocation\(\{ syncUrl: false \}\);[\s\S]*?if \(isCurrentChannelDataReady\(\) && !hasPendingDetailSlug\)\s*\{\s*renderGrid\(\);\s*return;\s*\}/
     );
 
     // setlog scrollToBottom guards against cancelled state after detachChatLogScroll
@@ -2577,10 +2661,10 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     } = await importProjectModule("site/modules/instagram.js");
 
     // 1) Markup, app.js binding, and CSS checks
-    const indexHtml = fs.readFileSync("site/index.html", "utf8");
+    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
     const appJs = fs.readFileSync("site/app.js", "utf8");
-    const css = fs.readFileSync("site/styles.css", "utf8");
-    assert.match(indexHtml, /id="story-loader"[^>]*class="story-loader"[^>]*hidden/);
+    const css = fs.readFileSync("site/styles/instagram.css", "utf8");
+    assert.match(igHtml, /id="story-loader"[^>]*class="story-loader"[^>]*hidden/);
     assert.match(appJs, /storyLoader:\s*document\.getElementById\("story-loader"\)/);
     assert.match(css, /\.story-stage\.is-media-loading img,\s*\.story-stage\.is-media-loading video\s*\{\s*visibility:\s*hidden;/);
     assert.match(css, /\.story-loader\s*\{[\s\S]*?pointer-events:\s*none;/);
@@ -2749,7 +2833,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     );
     assert.match(
       appJs,
-      /finally\s*\{\s*if \(!initialRendered && userNavigationSeq === initialNavSeq\)\s*\{\s*try\s*\{\s*renderGrid\(\);\s*\}\s*catch\s*\{\s*pageLoader\.hideNow\(\);/
+      /finally\s*\{\s*if \(!initialRendered && userNavigationSeq === initialNavSeq\)\s*\{\s*try\s*\{\s*await modulePromise;\s*renderGrid\(\);\s*\}\s*catch\s*\{\s*pageLoader\.hideNow\(\);/
     );
     assert.match(
       appJs,
@@ -2760,5 +2844,447 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       appJs,
       /const cachedDoc = state\.itemsById\.get\(targetDocId\);[\s\S]*?state\.naru\.collection\(COLLECTION_NAME\)\.get\(targetDocId\)/
     );
+  });
+
+  it("uses direct MPA HTML pages without ?route= redirects and dynamically loads only the required channel module", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+
+    const expectedPages = [
+      { file: "site/index.html", page: "home", modulePath: "/modules/home.js", cssPath: "/styles/home.css" },
+      { file: "site/musics/index.html", page: "musics", modulePath: "/modules/musics.js", cssPath: "/styles/musics.css" },
+      { file: "site/photos/index.html", page: "photos", modulePath: "/modules/photos.js", cssPath: "/styles/photos.css" },
+      { file: "site/photos/portrait/index.html", page: "photos", modulePath: "/modules/photos.js", cssPath: "/styles/photos.css" },
+      { file: "site/photos/selfie/index.html", page: "photos", modulePath: "/modules/photos.js", cssPath: "/styles/photos.css" },
+      { file: "site/videos/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
+      { file: "site/videos/lives/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
+      { file: "site/videos/mv/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
+      { file: "site/sns/index.html", page: "sns", modulePath: "/modules/instagram.js", cssPath: "/styles/sns.css" },
+      { file: "site/sns/instagram/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/sns/instagram/reels/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/sns/instagram/channel/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/sns/rednote/index.html", page: "rednote", modulePath: "/modules/rednote.js", cssPath: "/styles/rednote.css" },
+      { file: "site/sns/setlog/index.html", page: "setlog", modulePath: "/modules/setlog.js", cssPath: "/styles/setlog.css" },
+    ];
+
+    assert.equal(fs.existsSync("site/styles.css"), false, "legacy monolithic site/styles.css should be removed");
+
+    for (const { file, page, modulePath, cssPath } of expectedPages) {
+      const html = fs.readFileSync(file, "utf8");
+      assert.doesNotMatch(html, /window\.location\.replace/, `${file} must not contain redirect script`);
+      assert.doesNotMatch(html, /\?route=/, `${file} must not reference ?route=`);
+      assert.doesNotMatch(html, /href="\/styles\.css"/, `${file} must not load legacy /styles.css`);
+      assert.match(html, new RegExp(`data-page="${page}"`), `${file} missing data-page="${page}"`);
+      const commonIdx = html.indexOf('<link rel="stylesheet" href="/styles/common.css" />');
+      const pageCssIdx = html.indexOf(`<link rel="stylesheet" href="${cssPath}" />`);
+      assert.ok(commonIdx !== -1, `${file} missing /styles/common.css`);
+      assert.ok(pageCssIdx > commonIdx, `${file} must load ${cssPath} strictly after /styles/common.css`);
+      const localStylesheets = Array.from(html.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]);
+      assert.deepEqual(
+        localStylesheets,
+        ["/styles/common.css", cssPath],
+        `${file} should load only common.css and its own page CSS`
+      );
+      assert.match(html, /<script src="\/theme-init\.js"><\/script>/, `${file} missing /theme-init.js`);
+      assert.match(html, new RegExp(`<link rel="modulepreload" href="${modulePath.replace("/", "\\/")}" \\/>`), `${file} missing modulepreload for ${modulePath}`);
+      assert.match(html, /<script type="module" src="\/app\.js"><\/script>/, `${file} missing /app.js`);
+    }
+
+    // login, admin & 404 also load common.css cleanly without legacy /styles.css
+    const loginPageHtml = fs.readFileSync("site/login/index.html", "utf8");
+    assert.deepEqual(
+      Array.from(loginPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      ["/styles/common.css", "/styles/login.css"]
+    );
+    const adminPageHtml = fs.readFileSync("site/admin/index.html", "utf8");
+    assert.deepEqual(
+      Array.from(adminPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      ["/styles/common.css", "/styles/login.css"]
+    );
+    const notFoundHtml = fs.readFileSync("site/404.html", "utf8");
+    assert.deepEqual(
+      Array.from(notFoundHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      ["/styles/common.css"]
+    );
+
+    // No HTML file in site/ contains window.location.replace or ?route=
+    const walk = (dir, out = []) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full, out);
+        else if (entry.name.endsWith(".html")) out.push(full);
+      }
+      return out;
+    };
+    for (const htmlFile of walk("site")) {
+      const html = fs.readFileSync(htmlFile, "utf8");
+      assert.doesNotMatch(html, /window\.location\.replace/, `${htmlFile} should not redirect via location.replace`);
+      assert.doesNotMatch(html, /\?route=/, `${htmlFile} should not contain ?route=`);
+    }
+
+    // app.js & admin.js & login.js & theme-init.js do not parse or construct ?route=
+    for (const jsFile of ["site/app.js", "site/admin.js", "site/login.js", "site/theme-init.js"]) {
+      const code = fs.readFileSync(jsFile, "utf8");
+      assert.doesNotMatch(code, /\?route=|get\("route"\)|includes\("route="\)/, `${jsFile} should not parse or build ?route=`);
+    }
+
+    // app.js dynamically imports channel modules on demand instead of statically importing all of them
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    for (const mod of ["home", "instagram", "setlog", "rednote", "photos", "videos", "musics"]) {
+      assert.doesNotMatch(
+        appJs,
+        new RegExp(`from\\s+["']\\.\\/modules\\/${mod}\\.js["']`),
+        `app.js should not statically import ./modules/${mod}.js`
+      );
+      assert.match(
+        appJs,
+        new RegExp(`import\\(["']\\.\\/modules\\/${mod}\\.js["']\\)`),
+        `app.js should dynamically import ./modules/${mod}.js`
+      );
+    }
+  });
+
+  it("prevents history loops, popstate fallback bugs, /videos/lives URL overwrite, and uses TTL menu cache + session loader cache", async () => {
+    const fs = await import("node:fs");
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    const igJs = fs.readFileSync("site/modules/instagram.js", "utf8");
+    const commonCss = fs.readFileSync("site/styles/common.css", "utf8");
+
+    // 3-1: goBackFromSubmenu and closeReelViewer avoid pushState loops
+    const goBackBody = appJs.slice(
+      appJs.indexOf("async function goBackFromSubmenu()"),
+      appJs.indexOf("async function openHomeSnsApp(")
+    );
+    assert.doesNotMatch(goBackBody, /syncUrlPath\("push"\)/);
+    assert.match(goBackBody, /navigateBackWithinPage\(/);
+    assert.match(appJs, /function navigateBackWithinPage[\s\S]*?history\.back\(\)/);
+
+    const closeReelBody = igJs.slice(
+      igJs.indexOf("export function closeReelViewer"),
+      igJs.indexOf("export function handleInstagramInteraction")
+    );
+    assert.doesNotMatch(closeReelBody, /syncUrlPath\("push"\)/);
+    assert.match(closeReelBody, /navigateBackFromOverlay/);
+
+    // 3-2: popstate does not fall back to data-album / data-video-sub when HTTP pathname is present
+    assert.match(appJs, /const useDomSubFallback = window\.location\.protocol === "file:" \|\| rawSegments\.length === 0;/);
+    assert.match(appJs, /const albumCandidate = second \|\| \(useDomSubFallback \? pageAlbum\.toLowerCase\(\) : ""\);/);
+    assert.match(appJs, /const videoSubCandidate = second \|\| \(useDomSubFallback \? pageVideoSub\.toLowerCase\(\) : ""\);/);
+
+    // 3-3: init() does not unconditionally overwrite URL (e.g. /videos/lives -> /videos)
+    const initBody = appJs.slice(appJs.indexOf("async function init()"));
+    assert.doesNotMatch(initBody, /syncUrlPath\("replace"\)/);
+
+    // 3-4: Instagram feed <-> reels tab switch uses pushState
+    const subtabBody = igJs.slice(
+      igJs.indexOf("const subtabBtn = target.closest"),
+      igJs.indexOf("// 2) 🦋 채널 말풍선")
+    );
+    assert.match(subtabBody, /syncUrlPath\("push"\)/);
+
+    // 3-5: All HTML pages & runtime title stay fixed as "yenkive"
+    assert.match(appJs, /function updateDocumentTitle\(\)\s*\{\s*document\.title = "yenkive";\s*\}/);
+    assert.doesNotMatch(appJs, /function applyBranding\(/);
+    for (const htmlFile of [
+      "site/index.html",
+      "site/musics/index.html",
+      "site/photos/index.html",
+      "site/photos/portrait/index.html",
+      "site/photos/selfie/index.html",
+      "site/videos/index.html",
+      "site/videos/lives/index.html",
+      "site/videos/mv/index.html",
+      "site/sns/index.html",
+      "site/sns/instagram/index.html",
+      "site/sns/instagram/reels/index.html",
+      "site/sns/instagram/channel/index.html",
+      "site/sns/rednote/index.html",
+      "site/sns/setlog/index.html",
+      "site/login/index.html",
+      "site/admin/index.html",
+      "site/404.html",
+    ]) {
+      assert.match(fs.readFileSync(htmlFile, "utf8"), /<title>yenkive<\/title>/, `${htmlFile} title should be yenkive`);
+    }
+
+    // 4-2: common.css mobile outer-bg rule is active (uncommented)
+    assert.doesNotMatch(commonCss, /아래 블록 삭제 또는/);
+    assert.match(
+      commonCss,
+      /@media \(pointer: coarse\)\s*\{[\s\S]*?html:has\(body:not\(\.is-home-screen\):not\(\.is-login-screen\)\),\s*body:not\(\.is-home-screen\):not\(\.is-login-screen\)\s*\{\s*--outer-bg:\s*var\(--bottom-chrome-bg\);\s*\}/
+    );
+
+    // 4-3: page-loader persists loaded URLs into sessionStorage across MPA navigations
+    const store = new Map();
+    const origSession = globalThis.sessionStorage;
+    globalThis.sessionStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    try {
+      const {
+        markAssetUrlLoaded,
+        isAssetUrlCached,
+        resetPageLoaderCache,
+      } = await importProjectModule("site/modules/page-loader.js");
+      resetPageLoaderCache();
+      markAssetUrlLoaded("/assets/home/wallpaper-main.png");
+      assert.equal(isAssetUrlCached("/assets/home/wallpaper-main.png"), true);
+      assert.match(store.get("yenkive_loaded_assets_v1") || "", /wallpaper-main\.png/);
+      resetPageLoaderCache();
+      assert.equal(store.has("yenkive_loaded_assets_v1"), false);
+    } finally {
+      globalThis.sessionStorage = origSession;
+    }
+
+    // 4-4: loadSiteMenus skips redundant DB read when cache is fresh within TTL
+    const lsStore = new Map();
+    const origLocal = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => (lsStore.has(k) ? lsStore.get(k) : null),
+      setItem: (k, v) => lsStore.set(k, String(v)),
+      removeItem: (k) => lsStore.delete(k),
+    };
+    try {
+      const { loadSiteMenus, writeCachedMenus, getDefaultSiteMenus } = await importProjectModule("site/shared.js");
+      writeCachedMenus(getDefaultSiteMenus());
+      let dbCalls = 0;
+      const fakeNaru = {
+        collection: () => ({
+          get: async () => {
+            dbCalls += 1;
+            return { data: getDefaultSiteMenus() };
+          },
+        }),
+      };
+      await loadSiteMenus(fakeNaru);
+      assert.equal(dbCalls, 0, "fresh menu cache should skip DB fetch");
+      await loadSiteMenus(fakeNaru, { force: true });
+      assert.equal(dbCalls, 1, "force:true should bypass cache TTL");
+    } finally {
+      globalThis.localStorage = origLocal;
+    }
+  });
+
+  it("separates /login and /admin without client-side redirect bounces, unifies home to /, and syncs /admin URL query params", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const {
+      buildAdminUrlFromSnapshot,
+      parseAdminSnapshotFromSearch,
+      createAdminNavController,
+    } = await importProjectModule("site/admin-modules/admin-nav.js");
+
+    // 1-2 & 2-1: No client-side window.location.replace bounce between /login and /admin, and redirect configs updated
+    const loginJs = fs.readFileSync("site/login.js", "utf8");
+    const adminJs = fs.readFileSync("site/admin.js", "utf8");
+    assert.doesNotMatch(loginJs, /window\.location\.replace/);
+    assert.doesNotMatch(adminJs, /window\.location\.replace/);
+
+    const redirects = fs.readFileSync("site/_redirects", "utf8");
+    assert.doesNotMatch(redirects, /\/admin\s+\/login\/index\.html/);
+    assert.match(redirects, /\/home\s+\/\s+301/);
+
+    const vercelConfig = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
+    assert.equal(
+      (vercelConfig.rewrites || []).some((r) => r.source === "/admin" && r.destination === "/login/index.html"),
+      false
+    );
+    assert.equal(
+      (vercelConfig.redirects || []).some((r) => r.source === "/home" && r.destination === "/"),
+      true
+    );
+
+    // 2-2: No remaining href="/home" links in any HTML page under site/
+    const walkHtml = (dir, out = []) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkHtml(full, out);
+        else if (entry.name.endsWith(".html")) out.push(full);
+      }
+      return out;
+    };
+    for (const htmlFile of walkHtml("site")) {
+      assert.doesNotMatch(
+        fs.readFileSync(htmlFile, "utf8"),
+        /href="\/home"/,
+        `${htmlFile} should use href="/" instead of href="/home"`
+      );
+    }
+
+    // 3-6: Admin mode/channel/edit URL query building, parsing, and history synchronization
+    assert.equal(buildAdminUrlFromSnapshot({ mode: "hub" }), "/admin");
+    assert.equal(buildAdminUrlFromSnapshot({ mode: "menus" }), "/admin?mode=menus");
+    assert.equal(
+      buildAdminUrlFromSnapshot({ mode: "manage", manageChannel: "photos" }),
+      "/admin?mode=manage&channel=photos"
+    );
+    assert.equal(
+      buildAdminUrlFromSnapshot({ mode: "write", selectedChannel: "instagram" }),
+      "/admin?mode=write&channel=instagram"
+    );
+    assert.equal(
+      buildAdminUrlFromSnapshot({ mode: "write", selectedChannel: "photos", editingId: "doc-42" }),
+      "/admin?mode=write&edit=doc-42"
+    );
+
+    assert.deepEqual(parseAdminSnapshotFromSearch(""), {
+      mode: "hub",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: null,
+    });
+    assert.deepEqual(parseAdminSnapshotFromSearch("?mode=manage&channel=videos"), {
+      mode: "manage",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: "videos",
+    });
+    assert.deepEqual(parseAdminSnapshotFromSearch("?mode=write&channel=musics"), {
+      mode: "write",
+      selectedChannel: "musics",
+      editingId: null,
+      manageChannel: null,
+    });
+    assert.deepEqual(parseAdminSnapshotFromSearch("?mode=write&edit=doc-42"), {
+      mode: "write",
+      selectedChannel: null,
+      editingId: "doc-42",
+      manageChannel: null,
+    });
+    assert.deepEqual(parseAdminSnapshotFromSearch("?mode=menus"), {
+      mode: "menus",
+      selectedChannel: null,
+      editingId: null,
+      manageChannel: null,
+    });
+
+    // createAdminNavController writes URL queries via history.replaceState/pushState on /admin
+    const recordedUrls = [];
+    const stack = [];
+    const restored = [];
+    const fakeLocation = {
+      protocol: "https:",
+      origin: "https://yenkive.com",
+      pathname: "/admin",
+      search: "",
+      href: "https://yenkive.com/admin",
+    };
+    const syncFakeLoc = (url) => {
+      if (!url) return;
+      const parsed = new URL(url, fakeLocation.origin);
+      fakeLocation.pathname = parsed.pathname;
+      fakeLocation.search = parsed.search;
+      fakeLocation.href = parsed.href;
+      recordedUrls.push(`${parsed.pathname}${parsed.search}`);
+    };
+    const nav = createAdminNavController({
+      windowObj: { location: fakeLocation },
+      documentObj: { referrer: "" },
+      historyApi: {
+        get length() {
+          return stack.length + 1;
+        },
+        replaceState(st, _title, url) {
+          stack[Math.max(0, stack.length - 1)] = { st, url };
+          syncFakeLoc(url);
+        },
+        pushState(st, _title, url) {
+          stack.push({ st, url });
+          syncFakeLoc(url);
+        },
+        back() {
+          stack.pop();
+          const top = stack[stack.length - 1];
+          syncFakeLoc(top?.url);
+          nav.handlePopState({ state: top?.st });
+        },
+      },
+      storage: null,
+      onRestore: (snap) => restored.push(snap),
+    });
+
+    nav.initEntry({ mode: "hub" });
+    nav.push({ mode: "manage", manageChannel: "photos" });
+    nav.updateCurrent({ manageChannel: "instagram" });
+    nav.push({ mode: "write", selectedChannel: "instagram", editingId: "ig-9" });
+
+    assert.deepEqual(recordedUrls, [
+      "/admin",
+      "/admin?mode=manage&channel=photos",
+      "/admin?mode=manage&channel=instagram",
+      "/admin?mode=write&edit=ig-9",
+    ]);
+
+    nav.goBack();
+    assert.equal(restored[0].mode, "manage");
+    assert.equal(restored[0].manageChannel, "instagram");
+
+    // Fallback when popstate event has no state: parses current location.search
+    fakeLocation.search = "?mode=menus";
+    nav.handlePopState({ state: null });
+    assert.equal(restored[restored.length - 1].mode, "menus");
+  });
+
+  it("removes legacy #tab=/#item= hash routing, uses standard <a href> links for home & SNS menus, and serves static Instagram reels/channel HTML", async () => {
+    const fs = await import("node:fs");
+
+    // 1-1: Legacy #tab= / #item= hash routing removed from app.js and admin.js, replaced by ?item= query param
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    const adminJs = fs.readFileSync("site/admin.js", "utf8");
+    assert.doesNotMatch(appJs, /#tab=|#item=|openItemFromHash/);
+    assert.match(appJs, /async function openItemFromQuery\(\)/);
+    assert.match(appJs, /params\.get\("item"\)/);
+    assert.doesNotMatch(adminJs, /#item=/);
+    assert.match(adminJs, /\?item=\$\{encodeURIComponent\(docId\)\}/);
+
+    // 1-3: Home tiles & SNS menu rows use semantic <a href> tags and preserve link CSS styling
+    const homeJs = fs.readFileSync("site/modules/home.js", "utf8");
+    const homeCss = fs.readFileSync("site/styles/home.css", "utf8");
+    const snsCss = fs.readFileSync("site/styles/sns.css", "utf8");
+
+    assert.doesNotMatch(homeJs, /<button[^>]*data-home-app=/);
+    for (const href of ["/sns/instagram", "/sns/rednote", "/sns/setlog", "/musics", "/videos", "/photos"]) {
+      assert.match(homeJs, new RegExp(`<a href="${href.replace(/\//g, "\\/")}" class="home-app-tile`));
+    }
+    const snsMenuBody = appJs.slice(
+      appJs.indexOf("function renderSnsMenu()"),
+      appJs.indexOf("function renderSnsView(")
+    );
+    assert.doesNotMatch(snsMenuBody, /<article class="sns-menu-row"/);
+    assert.match(snsMenuBody, /<a href="\/sns\/instagram" class="sns-menu-row"/);
+    assert.match(snsMenuBody, /<a href="\/sns\/setlog" class="sns-menu-row"/);
+    assert.match(snsMenuBody, /<a href="\/sns\/rednote" class="sns-menu-row"/);
+    assert.match(snsMenuBody, /<a href="\/sns\/\$\{encodeURIComponent\(sub\.id\)\}" class="sns-menu-row"/);
+
+    // keydown handler should not hijack Enter on native <a> links (.home-app-tile, .sns-menu-row)
+    const keydownBody = appJs.slice(
+      appJs.indexOf('els.grid?.addEventListener("keydown"'),
+      appJs.indexOf("// Clip Player Events")
+    );
+    assert.doesNotMatch(keydownBody, /\.home-app-tile|\.sns-menu-row/);
+
+    assert.match(homeCss, /\.home-app-tile\s*\{[\s\S]*?color:\s*inherit;[\s\S]*?text-decoration:\s*none;/);
+    assert.match(snsCss, /\.sns-menu-row\s*\{[\s\S]*?color:\s*inherit;[\s\S]*?text-decoration:\s*none;/);
+
+    // 2-3: Static HTML pages for /sns/instagram/reels & /sns/instagram/channel with pre-applied is-ig-channel class
+    const reelsHtml = fs.readFileSync("site/sns/instagram/reels/index.html", "utf8");
+    const channelHtml = fs.readFileSync("site/sns/instagram/channel/index.html", "utf8");
+    assert.match(reelsHtml, /<body data-page="instagram" data-ig-view="reels">/);
+    assert.match(channelHtml, /<body class="is-ig-channel" data-page="instagram" data-ig-view="channel">/);
+
+    const redirects = fs.readFileSync("site/_redirects", "utf8");
+    assert.doesNotMatch(redirects, /^\/sns\/instagram\/reels\s+\/sns\/instagram\/\s+200/m);
+    assert.doesNotMatch(redirects, /^\/sns\/instagram\/channel\s+\/sns\/instagram\/\s+200/m);
+    assert.match(redirects, /^\/sns\/instagram\/reels\/:reelId\s+\/sns\/instagram\/reels\/\s+200/m);
+    assert.match(redirects, /^\/sns\/instagram\/:postId\s+\/sns\/instagram\/\s+200/m);
+
+    const vercelConfig = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
+    const rewriteSources = (vercelConfig.rewrites || []).map((r) => r.source);
+    assert.equal(rewriteSources.includes("/sns/instagram/reels"), false);
+    assert.equal(rewriteSources.includes("/sns/instagram/channel"), false);
+    assert.equal(rewriteSources.includes("/sns/instagram/reels/:reelId"), true);
+    assert.equal(rewriteSources.includes("/sns/instagram/:postId"), true);
   });
 });

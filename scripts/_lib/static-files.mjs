@@ -53,21 +53,29 @@ export async function serveFileIfExists(req, res, filePath, statusCode = 200) {
   return true;
 }
 
-const SPA_ROUTE_PATTERNS = [
-  /^\/sns\/instagram\/reels\/[^/]+\/?$/i,
-  /^\/sns\/instagram\/[^/]+\/?$/i,
-  /^\/sns\/rednote\/[^/]+\/?$/i,
-  /^\/sns\/[^/]+\/?$/i,
-  /^\/photos\/[^/]+\/?$/i,
-  /^\/videos\/[^/]+\/?$/i,
+const DYNAMIC_ROUTE_FALLBACKS = [
+  { pattern: /^\/sns\/instagram\/reels\/[^/]+\/?$/i, entry: path.join("sns", "instagram", "reels", "index.html") },
+  { pattern: /^\/sns\/instagram\/[^/]+\/?$/i, entry: path.join("sns", "instagram", "index.html") },
+  { pattern: /^\/sns\/rednote\/[^/]+\/?$/i, entry: path.join("sns", "rednote", "index.html") },
+  { pattern: /^\/sns\/[^/]+\/?$/i, entry: path.join("sns", "index.html") },
+  { pattern: /^\/photos\/[^/]+\/?$/i, entry: path.join("photos", "index.html") },
+  { pattern: /^\/videos\/[^/]+\/?$/i, entry: path.join("videos", "index.html") },
 ];
+
+export function resolveDynamicRouteFallback(siteDir, pathname) {
+  const clean = decodeURIComponent(pathname || "/");
+  // 확장자가 있는 정적 리소스 요청은 동적 HTML fallback 대상이 아님
+  const lastSeg = clean.replace(/\/+$/, "").split("/").pop() || "";
+  if (/\.[a-z0-9]{1,8}$/i.test(lastSeg)) return null;
+  const matched = DYNAMIC_ROUTE_FALLBACKS.find((rule) => rule.pattern.test(clean));
+  return matched ? safeResolve(siteDir, matched.entry) : null;
+}
 
 export function isSpaFallbackRoute(pathname) {
   const clean = decodeURIComponent(pathname || "/");
-  // 확장자가 있는 정적 리소스 요청은 SPA fallback 대상이 아님
   const lastSeg = clean.replace(/\/+$/, "").split("/").pop() || "";
   if (/\.[a-z0-9]{1,8}$/i.test(lastSeg)) return false;
-  return SPA_ROUTE_PATTERNS.some((re) => re.test(clean));
+  return DYNAMIC_ROUTE_FALLBACKS.some((rule) => rule.pattern.test(clean));
 }
 
 export async function resolveStaticFile(siteDir, pathname) {
