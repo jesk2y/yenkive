@@ -83,6 +83,12 @@ body {
   -webkit-user-select: none;
 }
 
+button,
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
 @font-face {
   font-family: "DungGeunMo";
   src: url("/assets/DungGeunMo.woff2") format("woff2");
