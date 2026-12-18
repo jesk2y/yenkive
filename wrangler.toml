@@ -2,3 +2,15 @@ name = "yenkive-site"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "site"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "yenkive-media"
+
+[[env.production.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "yenkive-media"
+
+[[env.preview.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "yenkive-media"
