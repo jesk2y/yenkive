@@ -866,7 +866,15 @@ function buildIgHeaderHtml(highlights, activeSubTab) {
     <div class="ig-channel-bar">
       <button type="button" class="ig-channel-pill-btn" data-ig-open-channel="1" aria-label="🦋 채널 열기">
         ${CHANNEL_BROADCAST_SVG}
-        <span class="ig-channel-pill-label">🦋</span>
+        <span class="ig-channel-pill-label">
+          <img
+            class="ig-channel-pill-butterfly"
+            src="/assets/favicon.png?v=2"
+            alt="🦋"
+            decoding="async"
+            draggable="false"
+          />
+        </span>
       </button>
     </div>
     <div class="ig-tabs-bar" role="tablist" aria-label="Instagram 탭">

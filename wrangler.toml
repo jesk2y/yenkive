@@ -9,8 +9,8 @@ bucket_name = "yenkive-media"
 
 [[env.production.r2_buckets]]
 binding = "MEDIA_BUCKET"
-bucket_name = "yenkive-media"
+bucket_name = "yenkive"
 
 [[env.preview.r2_buckets]]
 binding = "MEDIA_BUCKET"
-bucket_name = "yenkive-media"
+bucket_name = "yenkive"
