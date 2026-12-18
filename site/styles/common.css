@@ -688,11 +688,25 @@ body.is-dark-modal-open .site-bottom-chrome-bar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background 0.15s ease;
 }
 
 .lightbox-nav:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+.lightbox-nav:focus:not(:focus-visible),
+.lightbox-nav:active {
+  outline: none;
+  box-shadow: none;
+}
+
+.lightbox-nav:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
 }
 
 .lightbox-nav.prev {
@@ -2632,6 +2646,9 @@ body.is-dark-theme .year-chip.active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
   transition: transform 0.14s ease, background 0.14s ease;
 }
 
@@ -2641,6 +2658,18 @@ body.is-dark-theme .year-chip.active {
 
 .lightbox-back-btn:active {
   transform: scale(0.93);
+  outline: none;
+  box-shadow: none;
+}
+
+.lightbox-back-btn:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+.lightbox-back-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
 }
 
 .lightbox-back-btn svg {
@@ -2650,6 +2679,7 @@ body.is-dark-theme .year-chip.active {
 
 .lightbox-stage {
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .lightbox-stage img,
