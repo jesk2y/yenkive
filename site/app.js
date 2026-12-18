@@ -112,24 +112,59 @@ function navigateToPage(targetPath) {
   return true;
 }
 
+const ASSET_VERSION = "20261218-1";
+
+const PAGE_STYLESHEETS = {
+  home: "/styles/home.css",
+  instagram: "/styles/instagram.css",
+  setlog: "/styles/setlog.css",
+  rednote: "/styles/rednote.css",
+  sns: "/styles/sns.css",
+  photos: "/styles/photos.css",
+  videos: "/styles/videos.css",
+  musics: "/styles/musics.css",
+};
+
+function ensurePageStylesheet(name) {
+  const cssPath = PAGE_STYLESHEETS[name];
+  if (!cssPath || typeof document === "undefined" || !document.head) return;
+  const links = document.querySelectorAll('link[rel="stylesheet"]');
+  for (const link of links) {
+    const href = link.getAttribute("href") || "";
+    if (href === cssPath || href.startsWith(`${cssPath}?`)) return;
+  }
+  const el = document.createElement("link");
+  el.rel = "stylesheet";
+  el.href = `${cssPath}?v=${ASSET_VERSION}`;
+  document.head.appendChild(el);
+}
+
 async function ensureModulesForPage(scope, snsPlatform = null) {
   const needed = [];
   if (scope === "home") {
     needed.push("home");
+    ensurePageStylesheet("home");
   } else if (scope === "musics") {
     needed.push("musics");
+    ensurePageStylesheet("musics");
   } else if (scope === "photos") {
     needed.push("photos");
+    ensurePageStylesheet("photos");
   } else if (scope === "videos") {
     needed.push("videos");
+    ensurePageStylesheet("videos");
   } else if (scope === "instagram" || (scope === "sns" && snsPlatform === "instagram")) {
     needed.push("instagram", "setlog");
+    ensurePageStylesheet("instagram");
   } else if (scope === "rednote" || (scope === "sns" && snsPlatform === "rednote")) {
     needed.push("rednote");
+    ensurePageStylesheet("rednote");
   } else if (scope === "setlog" || (scope === "sns" && snsPlatform === "setlog")) {
     needed.push("setlog");
+    ensurePageStylesheet("setlog");
   } else if (scope === "sns") {
     needed.push("instagram", "setlog", "rednote");
+    ensurePageStylesheet("sns");
   }
 
   await Promise.all(needed.map((name) => ensureModule(name)));

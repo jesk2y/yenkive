@@ -2875,11 +2875,19 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       assert.doesNotMatch(html, /\?route=/, `${file} must not reference ?route=`);
       assert.doesNotMatch(html, /href="\/styles\.css"/, `${file} must not load legacy /styles.css`);
       assert.match(html, new RegExp(`data-page="${page}"`), `${file} missing data-page="${page}"`);
-      const commonIdx = html.indexOf('<link rel="stylesheet" href="/styles/common.css" />');
-      const pageCssIdx = html.indexOf(`<link rel="stylesheet" href="${cssPath}" />`);
-      assert.ok(commonIdx !== -1, `${file} missing /styles/common.css`);
-      assert.ok(pageCssIdx > commonIdx, `${file} must load ${cssPath} strictly after /styles/common.css`);
-      const localStylesheets = Array.from(html.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]);
+      const commonMatch = html.match(/<link rel="stylesheet" href="(\/styles\/common\.css\?v=[^"]+)" \/>/);
+      const pageCssPattern = new RegExp(`<link rel="stylesheet" href="(${cssPath.replace(/\//g, "\\/").replace(/\./g, "\\.")}\\?v=[^"]+)" \\/>`);
+      const pageCssMatch = html.match(pageCssPattern);
+      assert.ok(commonMatch, `${file} missing versioned /styles/common.css?v=...`);
+      assert.ok(pageCssMatch, `${file} missing versioned ${cssPath}?v=...`);
+      assert.ok(
+        html.indexOf(pageCssMatch[0]) > html.indexOf(commonMatch[0]),
+        `${file} must load ${cssPath} strictly after /styles/common.css`
+      );
+      const localStylesheets = Array.from(
+        html.matchAll(/href="(\/styles\/[^"]+\.css)(?:\?v=[^"]+)?"/g),
+        (m) => m[1]
+      );
       assert.deepEqual(
         localStylesheets,
         ["/styles/common.css", cssPath],
@@ -2890,20 +2898,20 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       assert.match(html, /<script type="module" src="\/app\.js"><\/script>/, `${file} missing /app.js`);
     }
 
-    // login, admin & 404 also load common.css cleanly without legacy /styles.css
+    // login, admin & 404 also load versioned common.css cleanly without legacy /styles.css
     const loginPageHtml = fs.readFileSync("site/login/index.html", "utf8");
     assert.deepEqual(
-      Array.from(loginPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      Array.from(loginPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)\?v=[^"]+"/g), (m) => m[1]),
       ["/styles/common.css", "/styles/login.css"]
     );
     const adminPageHtml = fs.readFileSync("site/admin/index.html", "utf8");
     assert.deepEqual(
-      Array.from(adminPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      Array.from(adminPageHtml.matchAll(/href="(\/styles\/[^"]+\.css)\?v=[^"]+"/g), (m) => m[1]),
       ["/styles/common.css", "/styles/login.css"]
     );
     const notFoundHtml = fs.readFileSync("site/404.html", "utf8");
     assert.deepEqual(
-      Array.from(notFoundHtml.matchAll(/href="(\/styles\/[^"]+\.css)"/g), (m) => m[1]),
+      Array.from(notFoundHtml.matchAll(/href="(\/styles\/[^"]+\.css)\?v=[^"]+"/g), (m) => m[1]),
       ["/styles/common.css"]
     );
 
@@ -3275,16 +3283,20 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(channelHtml, /<body class="is-ig-channel" data-page="instagram" data-ig-view="channel">/);
 
     const redirects = fs.readFileSync("site/_redirects", "utf8");
-    assert.doesNotMatch(redirects, /^\/sns\/instagram\/reels\s+\/sns\/instagram\/\s+200/m);
-    assert.doesNotMatch(redirects, /^\/sns\/instagram\/channel\s+\/sns\/instagram\/\s+200/m);
-    assert.match(redirects, /^\/sns\/instagram\/reels\/:reelId\s+\/sns\/instagram\/reels\/\s+200/m);
-    assert.match(redirects, /^\/sns\/instagram\/:postId\s+\/sns\/instagram\/\s+200/m);
+    assert.doesNotMatch(redirects, /:\w+.*\s200\b/, "_redirects must not use placeholder 200 rewrites that shadow static subdirectories");
 
     const vercelConfig = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
     const rewriteSources = (vercelConfig.rewrites || []).map((r) => r.source);
     assert.equal(rewriteSources.includes("/sns/instagram/reels"), false);
     assert.equal(rewriteSources.includes("/sns/instagram/channel"), false);
     assert.equal(rewriteSources.includes("/sns/instagram/reels/:reelId"), true);
-    assert.equal(rewriteSources.includes("/sns/instagram/:postId"), true);
+    assert.ok(
+      rewriteSources.some((s) => s.startsWith("/sns/instagram/:postId") && s.includes("(?!reels$|channel$)")),
+      "vercel instagram postId rewrite must exclude static reels/channel directories"
+    );
+    assert.ok(
+      rewriteSources.some((s) => s.startsWith("/sns/:platform") && s.includes("(?!instagram$|rednote$|setlog$)")),
+      "vercel sns platform rewrite must exclude static instagram/rednote/setlog directories"
+    );
   });
 });

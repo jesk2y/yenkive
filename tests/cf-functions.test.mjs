@@ -6,7 +6,10 @@ import { onRequest as sessionHandler } from "../functions/api/auth/session.js";
 import { onRequest as itemsHandler } from "../functions/api/items.js";
 import { onRequest as uploadUrlHandler } from "../functions/api/upload-url.js";
 import { onRequest as aiSyncHandler } from "../functions/api/ai-sync.js";
-import { onRequest as middlewareHandler } from "../functions/_middleware.js";
+import {
+  onRequest as middlewareHandler,
+  resolveDynamicEntryPath,
+} from "../functions/_middleware.js";
 
 const TEST_ENV = {
   ADMIN_ID: "yenkive",
@@ -439,5 +442,85 @@ describe("Cloudflare Pages Functions _middleware auth & canonical redirects", ()
       next: async () => new Response("post-ok", { status: 200 }),
     });
     assert.equal(postRes.status, 200);
+  });
+
+  it("never shadows static MPA directories (/sns/instagram, /sns/rednote, /sns/setlog, reels, channel) and rewrites only dynamic slugs via ASSETS", async () => {
+    for (const staticPath of [
+      "/",
+      "/sns",
+      "/sns/instagram",
+      "/sns/instagram/",
+      "/sns/instagram/reels",
+      "/sns/instagram/channel",
+      "/sns/rednote",
+      "/sns/setlog",
+      "/photos",
+      "/photos/selfie",
+      "/photos/portrait",
+      "/videos",
+      "/videos/lives",
+      "/videos/mv",
+      "/musics",
+      "/styles/instagram.css",
+    ]) {
+      assert.equal(resolveDynamicEntryPath(staticPath), null, `${staticPath} must pass through as static asset`);
+    }
+
+    assert.equal(resolveDynamicEntryPath("/sns/instagram/2025-10-18"), "/sns/instagram/");
+    assert.equal(resolveDynamicEntryPath("/sns/instagram/reels/2026-11-10"), "/sns/instagram/reels/");
+    assert.equal(resolveDynamicEntryPath("/sns/rednote/2025-10-18-1"), "/sns/rednote/");
+    assert.equal(resolveDynamicEntryPath("/sns/custom-sns"), "/sns/");
+    assert.equal(resolveDynamicEntryPath("/photos/daily"), "/photos/");
+    assert.equal(resolveDynamicEntryPath("/videos/behind"), "/videos/");
+
+    // Static /sns/instagram calls context.next() and adds HTML revalidate Cache-Control
+    let nextCalled = false;
+    let assetsCalled = false;
+    const igStaticRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/sns/instagram"),
+      env: {
+        ...TEST_ENV,
+        ASSETS: {
+          fetch: async () => {
+            assetsCalled = true;
+            return new Response("wrong", { status: 200 });
+          },
+        },
+      },
+      next: async () => {
+        nextCalled = true;
+        return new Response("<html>instagram</html>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(assetsCalled, false);
+    assert.equal(igStaticRes.headers.get("cache-control"), "public, max-age=0, must-revalidate");
+
+    // Dynamic /sns/instagram/2025-10-18 fetches /sns/instagram/ via env.ASSETS.fetch
+    const fetchedUrls = [];
+    const dynRes = await middlewareHandler({
+      request: makeRequest("https://yenkive.pages.dev/sns/instagram/2025-10-18"),
+      env: {
+        ...TEST_ENV,
+        ASSETS: {
+          fetch: async (req) => {
+            const u = new URL(req.url);
+            fetchedUrls.push(u.pathname);
+            return new Response("<html>ig-entry</html>", {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8" },
+            });
+          },
+        },
+      },
+      next: async () => new Response("404", { status: 404 }),
+    });
+    assert.deepEqual(fetchedUrls, ["/sns/instagram/"]);
+    assert.equal(dynRes.status, 200);
+    assert.equal(await dynRes.text(), "<html>ig-entry</html>");
+    assert.equal(dynRes.headers.get("cache-control"), "public, max-age=0, must-revalidate");
   });
 });

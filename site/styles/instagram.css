@@ -21,9 +21,15 @@
 }
 
 .ig-highlight-item {
+  appearance: none;
+  -webkit-appearance: none;
   border: none;
   background: transparent;
   padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -41,6 +47,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
   transition: transform 0.15s ease;
 }
 
@@ -53,6 +61,7 @@
 }
 
 .ig-highlight-inner {
+  display: block;
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -62,6 +71,7 @@
 }
 
 .ig-highlight-inner img {
+  display: block;
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -116,6 +126,7 @@
 }
 
 .ig-grid-cell img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -543,6 +554,8 @@
 }
 
 .ig-channel-pill-btn {
+  appearance: none;
+  -webkit-appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -592,6 +605,8 @@
 }
 
 .ig-tab-btn {
+  appearance: none;
+  -webkit-appearance: none;
   border: none;
   background: transparent;
   display: inline-flex;

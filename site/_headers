@@ -1,0 +1,35 @@
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/sns
+  Cache-Control: public, max-age=0, must-revalidate
+
+/sns/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/photos
+  Cache-Control: public, max-age=0, must-revalidate
+
+/photos/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/videos
+  Cache-Control: public, max-age=0, must-revalidate
+
+/videos/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/musics
+  Cache-Control: public, max-age=0, must-revalidate
+
+/login
+  Cache-Control: public, max-age=0, must-revalidate
+
+/admin
+  Cache-Control: public, max-age=0, must-revalidate
+
+/styles/*
+  Cache-Control: public, max-age=3600, must-revalidate
