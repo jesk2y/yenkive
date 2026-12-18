@@ -54,10 +54,9 @@ export async function serveFileIfExists(req, res, filePath, statusCode = 200) {
 }
 
 const DYNAMIC_ROUTE_FALLBACKS = [
-  { pattern: /^\/sns\/instagram\/reels\/[^/]+\/?$/i, entry: path.join("sns", "instagram", "reels", "index.html") },
-  { pattern: /^\/sns\/instagram\/[^/]+\/?$/i, entry: path.join("sns", "instagram", "index.html") },
-  { pattern: /^\/sns\/rednote\/[^/]+\/?$/i, entry: path.join("sns", "rednote", "index.html") },
-  { pattern: /^\/sns\/[^/]+\/?$/i, entry: path.join("sns", "index.html") },
+  { pattern: /^\/instagram\/reels\/[^/]+\/?$/i, entry: path.join("instagram", "reels", "index.html") },
+  { pattern: /^\/instagram\/[^/]+\/?$/i, entry: path.join("instagram", "index.html") },
+  { pattern: /^\/rednote\/[^/]+\/?$/i, entry: path.join("rednote", "index.html") },
   { pattern: /^\/photos\/[^/]+\/?$/i, entry: path.join("photos", "index.html") },
   { pattern: /^\/videos\/[^/]+\/?$/i, entry: path.join("videos", "index.html") },
 ];

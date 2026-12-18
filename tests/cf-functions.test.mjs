@@ -444,16 +444,15 @@ describe("Cloudflare Pages Functions _middleware auth & canonical redirects", ()
     assert.equal(postRes.status, 200);
   });
 
-  it("never shadows static MPA directories (/sns/instagram, /sns/rednote, /sns/setlog, reels, channel) and rewrites only dynamic slugs via ASSETS", async () => {
+  it("never shadows static MPA directories (/instagram, /rednote, /setlog, reels, channel), leaves /sns as 404, and rewrites only dynamic slugs via ASSETS", async () => {
     for (const staticPath of [
       "/",
-      "/sns",
-      "/sns/instagram",
-      "/sns/instagram/",
-      "/sns/instagram/reels",
-      "/sns/instagram/channel",
-      "/sns/rednote",
-      "/sns/setlog",
+      "/instagram",
+      "/instagram/",
+      "/instagram/reels",
+      "/instagram/channel",
+      "/rednote",
+      "/setlog",
       "/photos",
       "/photos/selfie",
       "/photos/portrait",
@@ -462,22 +461,24 @@ describe("Cloudflare Pages Functions _middleware auth & canonical redirects", ()
       "/videos/mv",
       "/musics",
       "/styles/instagram.css",
+      "/sns",
+      "/sns/instagram",
+      "/sns/rednote",
     ]) {
-      assert.equal(resolveDynamicEntryPath(staticPath), null, `${staticPath} must pass through as static asset`);
+      assert.equal(resolveDynamicEntryPath(staticPath), null, `${staticPath} must not be rewritten by dynamic fallback`);
     }
 
-    assert.equal(resolveDynamicEntryPath("/sns/instagram/2025-10-18"), "/sns/instagram/");
-    assert.equal(resolveDynamicEntryPath("/sns/instagram/reels/2026-11-10"), "/sns/instagram/reels/");
-    assert.equal(resolveDynamicEntryPath("/sns/rednote/2025-10-18-1"), "/sns/rednote/");
-    assert.equal(resolveDynamicEntryPath("/sns/custom-sns"), "/sns/");
+    assert.equal(resolveDynamicEntryPath("/instagram/2025-10-18"), "/instagram/");
+    assert.equal(resolveDynamicEntryPath("/instagram/reels/2026-11-10"), "/instagram/reels/");
+    assert.equal(resolveDynamicEntryPath("/rednote/2025-10-18-1"), "/rednote/");
     assert.equal(resolveDynamicEntryPath("/photos/daily"), "/photos/");
     assert.equal(resolveDynamicEntryPath("/videos/behind"), "/videos/");
 
-    // Static /sns/instagram calls context.next() and adds HTML revalidate Cache-Control
+    // Static /instagram calls context.next() and adds HTML revalidate Cache-Control
     let nextCalled = false;
     let assetsCalled = false;
     const igStaticRes = await middlewareHandler({
-      request: makeRequest("https://yenkive.pages.dev/sns/instagram"),
+      request: makeRequest("https://yenkive.pages.dev/instagram"),
       env: {
         ...TEST_ENV,
         ASSETS: {
@@ -499,10 +500,10 @@ describe("Cloudflare Pages Functions _middleware auth & canonical redirects", ()
     assert.equal(assetsCalled, false);
     assert.equal(igStaticRes.headers.get("cache-control"), "public, max-age=0, must-revalidate");
 
-    // Dynamic /sns/instagram/2025-10-18 fetches /sns/instagram/ via env.ASSETS.fetch
+    // Dynamic /instagram/2025-10-18 fetches /instagram/ via env.ASSETS.fetch
     const fetchedUrls = [];
     const dynRes = await middlewareHandler({
-      request: makeRequest("https://yenkive.pages.dev/sns/instagram/2025-10-18"),
+      request: makeRequest("https://yenkive.pages.dev/instagram/2025-10-18"),
       env: {
         ...TEST_ENV,
         ASSETS: {
@@ -518,7 +519,7 @@ describe("Cloudflare Pages Functions _middleware auth & canonical redirects", ()
       },
       next: async () => new Response("404", { status: 404 }),
     });
-    assert.deepEqual(fetchedUrls, ["/sns/instagram/"]);
+    assert.deepEqual(fetchedUrls, ["/instagram/"]);
     assert.equal(dynRes.status, 200);
     assert.equal(await dynRes.text(), "<html>ig-entry</html>");
     assert.equal(dynRes.headers.get("cache-control"), "public, max-age=0, must-revalidate");

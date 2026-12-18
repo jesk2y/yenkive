@@ -526,7 +526,7 @@ export function renderMusicsView(ctx, { append = false } = {}) {
   els.grid.innerHTML = `
     <div class="sc-hero">
       <div class="sc-hero-cover">
-        <img src="${escapeHtml(active.cover)}" alt="" decoding="async" />
+        <img src="${escapeHtml(active.cover)}" alt="" loading="lazy" decoding="async" />
       </div>
       <div class="sc-hero-info">
         <h2 class="sc-hero-title">Playlist</h2>

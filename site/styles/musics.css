@@ -23,6 +23,7 @@
   height: 68px;
   border-radius: 8px;
   overflow: hidden;
+  background-color: var(--bg);
   flex-shrink: 0;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
   position: relative;
@@ -120,7 +121,7 @@
   border-radius: 6px;
   overflow: hidden;
   flex-shrink: 0;
-  background: #1f2937;
+  background-color: var(--bg);
   cursor: pointer;
 }
 

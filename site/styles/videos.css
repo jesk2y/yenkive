@@ -78,7 +78,7 @@
   aspect-ratio: 9 / 16;
   border-radius: 12px;
   overflow: hidden;
-  background: #111827;
+  background-color: var(--bg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
@@ -207,7 +207,7 @@
   aspect-ratio: 16 / 9;
   border-radius: 12px;
   overflow: hidden;
-  background: #111827;
+  background-color: var(--bg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
 }

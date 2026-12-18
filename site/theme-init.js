@@ -190,7 +190,7 @@
       .trim()
       .toLowerCase();
     var isIgChannel =
-      lower === "/sns/instagram/channel" ||
+      lower === "/instagram/channel" ||
       igViewAttr === "channel" ||
       Boolean(document.body && document.body.classList && document.body.classList.contains("is-ig-channel"));
 

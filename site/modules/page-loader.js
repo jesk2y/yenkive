@@ -497,8 +497,23 @@ export function createPageLoaderController({
    * - 모든 리소스가 이미 캐시 완료 상태면 오버레이를 띄우지 않고(이미 떠 있으면 즉시 페이드아웃) 번쩍임 방지
    * - 로딩이 필요한 리소스가 있으면 오버레이를 유지/표시하고 완료 또는 타임아웃 후 페이드아웃
    */
-  const waitAndReveal = ({ bgUrls = [], fontSpecs = [], forceInstantCheck = true } = {}) => {
+  const waitAndReveal = ({
+    bgUrls = [],
+    fontSpecs = [],
+    forceInstantCheck = true,
+    skipMediaWait = false,
+  } = {}) => {
     if (!overlayEl) return Promise.resolve({ skipped: true, timedOut: false });
+
+    if (skipMediaWait) {
+      if (isVisible && !overlayEl.hidden) {
+        const currentToken = ++token;
+        fadeOut(currentToken);
+      } else {
+        hideNow();
+      }
+      return Promise.resolve({ skipped: true, timedOut: false });
+    }
 
     const containerEl = getContainerEl?.();
     const viewportEl = getViewportEl?.();

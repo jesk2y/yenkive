@@ -100,15 +100,15 @@
 .rn-card-media {
   position: relative;
   width: 100%;
-  background: #eef2f6;
+  aspect-ratio: 4 / 5;
+  background-color: var(--bg);
   overflow: hidden;
 }
 
 .rn-card-media img,
 .rn-card-media video {
   width: 100%;
-  height: auto;
-  max-height: 290px;
+  height: 100%;
   object-fit: cover;
   display: block;
   opacity: 1;
@@ -116,8 +116,7 @@
 }
 
 .rn-card-media video {
-  min-height: 140px;
-  background: #111827;
+  background-color: var(--bg);
 }
 
 .rn-card:hover .rn-card-media img,
@@ -180,6 +179,7 @@
   height: 18px;
   border-radius: 50%;
   object-fit: cover;
+  background-color: var(--bg);
   flex-shrink: 0;
 }
 

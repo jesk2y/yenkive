@@ -11,13 +11,11 @@
     <link rel="shortcut icon" type="image/png" href="/assets/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
     <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="/styles/common.css?v=20261218-3" />
-    <link rel="stylesheet" href="/styles/sns.css?v=20261218-3" />
-    <link rel="modulepreload" href="/modules/instagram.js" />
+    <link rel="stylesheet" href="/styles/common.css?v=20261218-4" />
+    <link rel="stylesheet" href="/styles/setlog.css?v=20261218-4" />
     <link rel="modulepreload" href="/modules/setlog.js" />
-    <link rel="modulepreload" href="/modules/rednote.js" />
   </head>
-  <body data-page="sns">
+  <body data-page="setlog">
     <script src="/theme-init.js"></script>
     <div class="mobile-shell">
       <header class="wa-header">
@@ -44,7 +42,7 @@
             </button>
           </div>
           <div class="wa-appbar-center" id="center-title-wrap">
-            <h1 class="wa-page-title" id="center-page-title">Sns</h1>
+            <h1 class="wa-page-title" id="center-page-title">Setlog</h1>
           </div>
           <div class="wa-appbar-actions">
             <button type="button" id="album-sort-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="정렬 순서 변경" hidden></button>
@@ -95,40 +93,38 @@
       </div>
     </div>
 
-    <div id="detail-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div id="modal-dialog" class="modal-dialog">
-        <header class="chat-room-header">
-          <button type="button" id="modal-close" class="icon-btn" aria-label="뒤로 가기">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div id="modal-avatar" class="chat-room-avatar" aria-hidden="true"></div>
-          <div class="chat-room-head-info">
-            <h2 id="modal-title" class="modal-title"></h2>
-            <div id="modal-meta" class="modal-meta"></div>
-          </div>
-        </header>
+    <!-- Setlog 짧은 2초 영상 클립 플레이어 모달 (오디오 유지 및 재생바 숨김) -->
+    <div id="clip-modal" class="clip-modal" hidden role="dialog" aria-modal="true" aria-label="영상 보기">
+      <div class="clip-shell">
+        <button type="button" id="clip-close" class="icon-btn lightbox-back-btn clip-close-btn" aria-label="영상 닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
 
-        <div class="chat-room-body">
-          <div id="modal-date-pill" class="chat-date-pill"></div>
-
-          <div class="chat-bubble incoming">
-            <div id="modal-stage" class="modal-stage" hidden></div>
-            <div id="modal-thumbs" class="modal-thumbs" hidden></div>
-            <div class="bubble-text-wrap">
-              <div id="modal-sender" class="bubble-sender"></div>
-              <p id="modal-desc" class="modal-desc"></p>
-            </div>
-            <div class="bubble-footer">
-              <span id="modal-time"></span>
-            </div>
+        <div class="clip-stage">
+          <div class="clip-video-box">
+            <video id="clip-video" playsinline controls muted preload="none"></video>
           </div>
         </div>
+      </div>
+    </div>
 
-        <footer class="chat-room-footer">
-          <div id="modal-actions" class="modal-actions"></div>
-        </footer>
+    <!-- 사진 확대 라이트박스 뷰어 -->
+    <div id="photo-lightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-label="사진 및 영상 보기">
+      <div class="lightbox-shell">
+        <button type="button" id="lightbox-close" class="icon-btn lightbox-back-btn" aria-label="닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+
+        <div class="lightbox-stage">
+          <img id="lightbox-img" src="" alt="" decoding="async" />
+          <video id="lightbox-video" playsinline controls preload="none" hidden></video>
+          <button type="button" id="lightbox-prev" class="lightbox-nav prev" aria-label="이전 사진">‹</button>
+          <button type="button" id="lightbox-next" class="lightbox-nav next" aria-label="다음 사진">›</button>
+        </div>
       </div>
     </div>
 

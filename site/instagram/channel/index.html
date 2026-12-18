@@ -11,11 +11,11 @@
     <link rel="shortcut icon" type="image/png" href="/assets/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
     <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-    <link rel="stylesheet" href="/styles/common.css?v=20261218-3" />
-    <link rel="stylesheet" href="/styles/setlog.css?v=20261218-3" />
-    <link rel="modulepreload" href="/modules/setlog.js" />
+    <link rel="stylesheet" href="/styles/common.css?v=20261218-4" />
+    <link rel="stylesheet" href="/styles/instagram.css?v=20261218-4" />
+    <link rel="modulepreload" href="/modules/instagram.js" />
   </head>
-  <body data-page="setlog">
+  <body class="is-ig-channel" data-page="instagram" data-ig-view="channel">
     <script src="/theme-init.js"></script>
     <div class="mobile-shell">
       <header class="wa-header">
@@ -42,7 +42,7 @@
             </button>
           </div>
           <div class="wa-appbar-center" id="center-title-wrap">
-            <h1 class="wa-page-title" id="center-page-title">Setlog</h1>
+            <h1 class="wa-page-title" id="center-page-title">Instagram</h1>
           </div>
           <div class="wa-appbar-actions">
             <button type="button" id="album-sort-btn" class="appbar-nav-btn appbar-circle-btn" aria-label="정렬 순서 변경" hidden></button>
@@ -93,7 +93,77 @@
       </div>
     </div>
 
-    <!-- Setlog 짧은 2초 영상 클립 플레이어 모달 (오디오 유지 및 재생바 숨김) -->
+    <!-- Instagram 스토리 하이라이트 뷰어 -->
+    <div id="story-modal" class="story-modal" hidden role="dialog" aria-modal="true" aria-label="Instagram Highlight">
+      <div class="story-shell">
+        <div class="story-top">
+          <div id="story-bars" class="story-bars"></div>
+          <div class="story-head-row">
+            <div class="story-user">
+              <img id="story-avatar" src="" alt="" decoding="async" />
+              <div class="story-user-meta">
+                <div class="story-user-line">
+                  <span id="story-title">2026</span>
+                  <span id="story-date" class="story-date"></span>
+                </div>
+                <div id="story-music" class="story-music-line" hidden></div>
+              </div>
+            </div>
+            <div class="story-head-actions">
+              <button type="button" id="story-mute-btn" class="icon-btn story-mute-btn" aria-label="소리 켜기/끄기" hidden></button>
+              <button type="button" id="story-close" class="icon-btn" aria-label="스토리 닫기">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div id="story-stage" class="story-stage">
+          <img id="story-img" src="" alt="" decoding="async" />
+          <video id="story-video" playsinline muted preload="none" hidden></video>
+          <div id="story-loader" class="story-loader" hidden aria-hidden="true">
+            <div class="ios-spinner" aria-label="스토리 불러오는 중">
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <button type="button" id="story-prev" class="story-tap prev" aria-label="이전 스토리"></button>
+          <button type="button" id="story-next" class="story-tap next" aria-label="다음 스토리"></button>
+          <div id="story-caption" class="story-caption-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Instagram 릴스 세로형 뷰어 모달 -->
+    <div id="reels-modal" class="reels-modal" hidden role="dialog" aria-modal="true" aria-label="Instagram Reels">
+      <button type="button" id="reels-close" class="reels-close-btn" aria-label="릴스 닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+      <div class="reels-card">
+        <div class="reels-stage" id="reels-stage"></div>
+        <div class="reels-overlay-bottom">
+          <div class="reels-overlay-meta">
+            <div class="reels-author-row">
+              <img src="/assets/instagram-profile.jpg" alt="" class="reels-avatar" decoding="async" />
+              <div class="reels-author-text">
+                <span class="reels-account-line">
+                  <span id="reels-account" class="reels-account">yena</span>
+                </span>
+                <div id="reels-music" class="reels-music-line" hidden></div>
+              </div>
+            </div>
+            <p id="reels-caption" class="reels-caption" hidden></p>
+          </div>
+          <button type="button" id="reels-mute-btn" class="ig-video-mute-btn reels-mute-btn" data-reels-mute-toggle="1" data-muted="true" aria-label="소리 켜기" aria-pressed="true"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Instagram 채널 영상 플레이어 모달 -->
     <div id="clip-modal" class="clip-modal" hidden role="dialog" aria-modal="true" aria-label="영상 보기">
       <div class="clip-shell">
         <button type="button" id="clip-close" class="icon-btn lightbox-back-btn clip-close-btn" aria-label="영상 닫기">
@@ -110,7 +180,7 @@
       </div>
     </div>
 
-    <!-- 사진 확대 라이트박스 뷰어 -->
+    <!-- 사진/영상 라이트박스 뷰어 (Instagram 채널용) -->
     <div id="photo-lightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-label="사진 및 영상 보기">
       <div class="lightbox-shell">
         <button type="button" id="lightbox-close" class="icon-btn lightbox-back-btn" aria-label="닫기">

@@ -283,15 +283,15 @@ export function buildHomeScreenHtml({ isAdmin = false, now = new Date(), showLoa
         <div class="home-widget-grid">
           ${buildHomeCalendarHtml(now)}
 
-          <a href="/sns/instagram" class="home-app-tile tile-instagram" data-home-app="instagram" aria-label="Instagram 페이지 열기">
+          <a href="/instagram" class="home-app-tile tile-instagram" data-home-app="instagram" aria-label="Instagram 페이지 열기">
             <img src="/assets/home/icon-instagram.png" alt="Instagram" decoding="async" draggable="false" />
           </a>
 
-          <a href="/sns/rednote" class="home-app-tile tile-rednote" data-home-app="rednote" aria-label="Rednote 샤오홍슈 페이지 열기">
+          <a href="/rednote" class="home-app-tile tile-rednote" data-home-app="rednote" aria-label="Rednote 샤오홍슈 페이지 열기">
             <img src="/assets/home/icon-rednote.png" alt="Rednote" decoding="async" draggable="false" />
           </a>
 
-          <a href="/sns/setlog" class="home-app-tile tile-setlog" data-home-app="setlog" aria-label="Setlog 페이지 열기">
+          <a href="/setlog" class="home-app-tile tile-setlog" data-home-app="setlog" aria-label="Setlog 페이지 열기">
             <img src="/assets/home/icon-setlog.png" alt="Setlog" decoding="async" draggable="false" />
           </a>
 

@@ -722,26 +722,26 @@ function buildPublishedTargetUrl(payload, docId) {
   if (ch === "instagram") {
     const kind = String(payload?.igKind || "feed");
     if (kind === "channel") {
-      routePath = "/sns/instagram/channel";
+      routePath = "/instagram/channel";
     } else if (kind === "reels") {
-      routePath = "/sns/instagram/reels";
+      routePath = "/instagram/reels";
     } else if (kind === "feed" && docId) {
-      routePath = `/sns/instagram/${encodeURIComponent(docId)}`;
+      routePath = `/instagram/${encodeURIComponent(docId)}`;
     } else {
-      routePath = "/sns/instagram";
+      routePath = "/instagram";
     }
     return routePath;
   }
 
   if (ch === "rednote") {
     routePath = docId
-      ? `/sns/rednote/${encodeURIComponent(docId)}`
-      : "/sns/rednote";
+      ? `/rednote/${encodeURIComponent(docId)}`
+      : "/rednote";
     return routePath;
   }
 
   if (ch === "setlog") {
-    return "/sns/setlog";
+    return "/setlog";
   }
 
   if (ch === "photos") {

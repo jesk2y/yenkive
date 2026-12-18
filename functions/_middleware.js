@@ -1,6 +1,5 @@
 import { getSession } from "../functions-lib/auth.js";
 
-const STATIC_SNS_PLATFORMS = new Set(["instagram", "rednote", "setlog"]);
 const STATIC_IG_SUBROUTES = new Set(["reels", "channel"]);
 const STATIC_PHOTO_ALBUMS = new Set(["selfie", "portrait"]);
 const STATIC_VIDEO_SECTIONS = new Set(["lives", "mv"]);
@@ -22,22 +21,20 @@ export function resolveDynamicEntryPath(pathname) {
 
   const parts = clean.slice(1).split("/").filter(Boolean);
   if (parts.length === 0) return null;
-  const [p0, p1, p2] = parts.map((s) => s.toLowerCase());
+  const [p0, p1] = parts.map((s) => s.toLowerCase());
 
-  if (p0 === "sns") {
-    if (parts.length === 4 && p1 === "instagram" && p2 === "reels") {
-      return "/sns/instagram/reels/";
+  if (p0 === "instagram") {
+    if (parts.length === 3 && p1 === "reels") {
+      return "/instagram/reels/";
     }
-    if (parts.length === 3 && p1 === "instagram" && !STATIC_IG_SUBROUTES.has(p2)) {
-      return "/sns/instagram/";
-    }
-    if (parts.length === 3 && p1 === "rednote") {
-      return "/sns/rednote/";
-    }
-    if (parts.length === 2 && !STATIC_SNS_PLATFORMS.has(p1)) {
-      return "/sns/";
+    if (parts.length === 2 && !STATIC_IG_SUBROUTES.has(p1)) {
+      return "/instagram/";
     }
     return null;
+  }
+
+  if (p0 === "rednote" && parts.length === 2) {
+    return "/rednote/";
   }
 
   if (p0 === "photos" && parts.length === 2 && !STATIC_PHOTO_ALBUMS.has(p1)) {

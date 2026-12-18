@@ -4,10 +4,22 @@
 /
   Cache-Control: public, max-age=0, must-revalidate
 
-/sns
+/instagram
   Cache-Control: public, max-age=0, must-revalidate
 
-/sns/*
+/instagram/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/rednote
+  Cache-Control: public, max-age=0, must-revalidate
+
+/rednote/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/setlog
+  Cache-Control: public, max-age=0, must-revalidate
+
+/setlog/*
   Cache-Control: public, max-age=0, must-revalidate
 
 /photos

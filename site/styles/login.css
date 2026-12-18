@@ -940,8 +940,7 @@ body.is-login-screen .wa-main.admin-main {
   color: var(--text-secondary);
 }
 
-.channel-card-icon.custom,
-.sns-platform-badge.custom {
+.channel-card-icon.custom {
   background: linear-gradient(135deg, #3f3f46 0%, #18181b 100%);
 }
 

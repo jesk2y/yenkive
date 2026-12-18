@@ -103,10 +103,20 @@ describe("dev-server routing", () => {
     assert.equal(loginQueryRes.headers.get("location"), "/admin?edit=doc-1");
   });
 
-  it("returns the custom 404 page with a 404 status", async () => {
-    const res = await get("/definitely-missing-page");
-    assert.equal(res.status, 404);
-    assert.match(await res.text(), /페이지를 찾을 수 없습니다/);
+  it("returns the custom 404 page with a 404 status for missing routes and removed /sns paths", async () => {
+    for (const missingPath of [
+      "/definitely-missing-page",
+      "/sns",
+      "/sns/",
+      "/sns/instagram",
+      "/sns/rednote",
+      "/sns/setlog",
+    ]) {
+      const res = await get(missingPath);
+      assert.equal(res.status, 404, `${missingPath} should return 404`);
+      assert.equal(res.headers.get("location"), null, `${missingPath} should not redirect`);
+      assert.match(await res.text(), /페이지를 찾을 수 없습니다/);
+    }
   });
 
   for (const [from, to] of [
@@ -142,12 +152,11 @@ describe("dev-server routing", () => {
     ["/videos", "videos", "/modules/videos.js"],
     ["/videos/lives", "videos", "/modules/videos.js"],
     ["/videos/mv", "videos", "/modules/videos.js"],
-    ["/sns", "sns", "/modules/instagram.js"],
-    ["/sns/instagram", "instagram", "/modules/instagram.js"],
-    ["/sns/instagram/reels", "instagram", "/modules/instagram.js"],
-    ["/sns/instagram/channel", "instagram", "/modules/instagram.js"],
-    ["/sns/rednote", "rednote", "/modules/rednote.js"],
-    ["/sns/setlog", "setlog", "/modules/setlog.js"],
+    ["/instagram", "instagram", "/modules/instagram.js"],
+    ["/instagram/reels", "instagram", "/modules/instagram.js"],
+    ["/instagram/channel", "instagram", "/modules/instagram.js"],
+    ["/rednote", "rednote", "/modules/rednote.js"],
+    ["/setlog", "setlog", "/modules/setlog.js"],
   ]) {
     it(`serves direct MPA page ${pathname} with 200 and no redirect`, async () => {
       const res = await get(pathname);
@@ -159,22 +168,22 @@ describe("dev-server routing", () => {
       assert.match(html, new RegExp(`data-page="${expectedPage}"`));
       assert.match(html, new RegExp(`<link rel="modulepreload" href="${expectedModule.replace("/", "\\/")}" \\/>`));
       assert.match(html, /<script type="module" src="\/app\.js"><\/script>/);
-      if (pathname === "/sns/instagram/channel") {
+      if (pathname === "/instagram/channel") {
         assert.match(html, /<body class="is-ig-channel" data-page="instagram" data-ig-view="channel">/);
-      } else if (pathname === "/sns/instagram/reels") {
+      } else if (pathname === "/instagram/reels") {
         assert.match(html, /<body data-page="instagram" data-ig-view="reels">/);
       }
     });
   }
 
   for (const [pathname, expectedPage] of [
-    ["/sns/instagram/20261210-sample-post", "instagram"],
-    ["/sns/instagram/2025-10-18", "instagram"],
-    ["/sns/instagram/2025-10-18-1", "instagram"],
-    ["/sns/instagram/reels/2026-11-10", "instagram"],
-    ["/sns/rednote/20261210-sample-note", "rednote"],
-    ["/sns/rednote/2025-10-18", "rednote"],
-    ["/sns/rednote/2025-10-18-2", "rednote"],
+    ["/instagram/20261210-sample-post", "instagram"],
+    ["/instagram/2025-10-18", "instagram"],
+    ["/instagram/2025-10-18-1", "instagram"],
+    ["/instagram/reels/2026-11-10", "instagram"],
+    ["/rednote/20261210-sample-note", "rednote"],
+    ["/rednote/2025-10-18", "rednote"],
+    ["/rednote/2025-10-18-2", "rednote"],
     ["/photos/custom-album", "photos"],
     ["/videos/custom-section", "videos"],
   ]) {
@@ -197,7 +206,6 @@ describe("dev-server routing", () => {
     "/styles/instagram.css",
     "/styles/rednote.css",
     "/styles/setlog.css",
-    "/styles/sns.css",
     "/styles/login.css",
   ]) {
     it(`serves split stylesheet ${cssPath}`, async () => {

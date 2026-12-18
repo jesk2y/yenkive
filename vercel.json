@@ -11,7 +11,7 @@
       ]
     },
     {
-      "source": "/(sns|photos|videos|musics|login|admin)(/.*)?",
+      "source": "/(instagram|rednote|setlog|photos|videos|musics|login|admin)(/.*)?",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
@@ -23,10 +23,9 @@
     { "source": "/home", "destination": "/", "permanent": true }
   ],
   "rewrites": [
-    { "source": "/sns/instagram/reels/:reelId", "destination": "/sns/instagram/reels/index.html" },
-    { "source": "/sns/instagram/:postId((?!reels$|channel$)[^/]+)", "destination": "/sns/instagram/index.html" },
-    { "source": "/sns/rednote/:noteId", "destination": "/sns/rednote/index.html" },
-    { "source": "/sns/:platform((?!instagram$|rednote$|setlog$)[^/]+)", "destination": "/sns/index.html" },
+    { "source": "/instagram/reels/:reelId", "destination": "/instagram/reels/index.html" },
+    { "source": "/instagram/:postId((?!reels$|channel$)[^/]+)", "destination": "/instagram/index.html" },
+    { "source": "/rednote/:noteId", "destination": "/rednote/index.html" },
     { "source": "/photos/:album((?!selfie$|portrait$)[^/]+)", "destination": "/photos/index.html" },
     { "source": "/videos/:section((?!lives$|mv$)[^/]+)", "destination": "/videos/index.html" }
   ]

@@ -151,7 +151,7 @@ export function sliceOlderChatLogRange(groups, prevLimit, nextLimit) {
 function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "0:02" } = {}) {
   const pinkAvatarHtml = `
     <span class="setlog-pink-avatar" aria-hidden="true">
-      <img src="/assets/instagram-profile.jpg" alt="" loading="lazy" decoding="async" />
+      <img src="/assets/instagram-profile.jpg" alt="" decoding="async" />
     </span>
   `;
 
@@ -175,14 +175,14 @@ function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "0:02" } = 
           <div class="setlog-msg-row" data-chatlog-msg="${escapeHtml(msgKey)}">
             ${avatarSlot}
             <div class="setlog-media-bubble photo${replyClass}" data-chatlog-scope="${escapeHtml(scope)}" data-setlog-photo="${escapeHtml(msgKey)}" tabindex="0" role="button">
-              <img src="${escapeHtml(msg.url)}" alt="${escapeHtml(msg.title)}" loading="lazy" decoding="async" />
+              <img src="${escapeHtml(msg.url)}" alt="${escapeHtml(msg.title)}" decoding="async" />
             </div>
           </div>
         `;
       }
 
       const thumbHtml = msg.poster
-        ? `<img src="${escapeHtml(msg.poster)}" alt="${escapeHtml(msg.title)}" loading="lazy" decoding="async" />`
+        ? `<img src="${escapeHtml(msg.poster)}" alt="${escapeHtml(msg.title)}" decoding="async" />`
         : `<video src="${escapeHtml(msg.videoUrl)}#t=0.1" muted playsinline preload="metadata"></video>`;
 
       return `

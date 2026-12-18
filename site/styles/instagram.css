@@ -120,7 +120,7 @@
 .ig-grid-cell {
   position: relative;
   aspect-ratio: 4 / 5;
-  background: #efefef;
+  background-color: var(--bg);
   overflow: hidden;
   cursor: pointer;
 }
@@ -774,7 +774,7 @@
 .ig-reel-cell {
   position: relative;
   aspect-ratio: 9 / 16;
-  background: #111111;
+  background-color: var(--bg);
   overflow: hidden;
   cursor: pointer;
 }

@@ -578,9 +578,9 @@ describe("pixel OS home screen & real-time KST calendar", () => {
     assert.match(htmlGuest, /12월/);
     assert.match(htmlGuest, /수요일/);
     assert.doesNotMatch(htmlGuest, /<button[^>]*data-home-app=/);
-    assert.match(htmlGuest, /<a href="\/sns\/instagram"[^>]*data-home-app="instagram"/);
-    assert.match(htmlGuest, /<a href="\/sns\/rednote"[^>]*data-home-app="rednote"/);
-    assert.match(htmlGuest, /<a href="\/sns\/setlog"[^>]*data-home-app="setlog"/);
+    assert.match(htmlGuest, /<a href="\/instagram"[^>]*data-home-app="instagram"/);
+    assert.match(htmlGuest, /<a href="\/rednote"[^>]*data-home-app="rednote"/);
+    assert.match(htmlGuest, /<a href="\/setlog"[^>]*data-home-app="setlog"/);
     assert.match(htmlGuest, /<a href="\/videos"[^>]*data-home-app="videos"/);
     assert.match(htmlGuest, /<a href="\/musics"[^>]*data-home-app="musics"/);
     assert.match(htmlGuest, /<a href="\/photos"[^>]*data-home-app="photos"/);
@@ -1646,8 +1646,8 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     const { renderRednotePostDetail } = await importProjectModule("site/modules/rednote.js");
 
     const indexHtml = fs.readFileSync("site/index.html", "utf8");
-    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
-    const setlogHtml = fs.readFileSync("site/sns/setlog/index.html", "utf8");
+    const igHtml = fs.readFileSync("site/instagram/index.html", "utf8");
+    const setlogHtml = fs.readFileSync("site/setlog/index.html", "utf8");
     const photosHtml = fs.readFileSync("site/photos/index.html", "utf8");
     assert.match(indexHtml, /<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin \/>/);
     assert.match(igHtml, /<video id="story-video"[^>]*preload="none"/);
@@ -2035,7 +2035,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     } = await importProjectModule("site/modules/instagram.js");
 
     // 1) Arrow buttons and 3D cube wrappers removed; tap zones & z-index preserved
-    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
+    const igHtml = fs.readFileSync("site/instagram/index.html", "utf8");
     assert.doesNotMatch(igHtml, /id="story-prev-btn"/);
     assert.doesNotMatch(igHtml, /id="story-next-btn"/);
     assert.doesNotMatch(igHtml, /story-cube/);
@@ -2564,17 +2564,18 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     // Global blue brand bar (.site-brand-bar) is inlined directly in all HTML pages without extra JS module FOUC
     assert.equal(fs.existsSync("site/modules/brand-bar.js"), false, "brand-bar.js should be removed after HTML inlining");
     assert.equal(fs.existsSync("site/home/index.html"), false, "duplicate site/home/index.html should be removed");
+    assert.equal(fs.existsSync("site/sns"), false, "legacy site/sns directory should be completely removed");
+    assert.equal(fs.existsSync("site/styles/sns.css"), false, "legacy site/styles/sns.css should be completely removed");
     for (const htmlPath of [
       "site/index.html",
       "site/musics/index.html",
       "site/photos/index.html",
       "site/videos/index.html",
-      "site/sns/index.html",
-      "site/sns/instagram/index.html",
-      "site/sns/instagram/reels/index.html",
-      "site/sns/instagram/channel/index.html",
-      "site/sns/rednote/index.html",
-      "site/sns/setlog/index.html",
+      "site/instagram/index.html",
+      "site/instagram/reels/index.html",
+      "site/instagram/channel/index.html",
+      "site/rednote/index.html",
+      "site/setlog/index.html",
       "site/login/index.html",
       "site/admin/index.html",
       "site/404.html",
@@ -2611,7 +2612,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(appJs, /classList\.toggle\("has-bottom-divider", showSnsDivider\)/);
 
     // Clip modal (IG channel & Setlog video viewer) has no top/bottom bars and anchors X close button inside .clip-shell top-left
-    for (const clipPagePath of ["site/sns/instagram/index.html", "site/sns/setlog/index.html"]) {
+    for (const clipPagePath of ["site/instagram/index.html", "site/setlog/index.html"]) {
       const clipPageHtml = fs.readFileSync(clipPagePath, "utf8");
       const clipModalHtml = clipPageHtml.slice(
         clipPageHtml.indexOf('id="clip-modal"'),
@@ -2666,7 +2667,7 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     } = await importProjectModule("site/modules/instagram.js");
 
     // 1) Markup, app.js binding, and CSS checks
-    const igHtml = fs.readFileSync("site/sns/instagram/index.html", "utf8");
+    const igHtml = fs.readFileSync("site/instagram/index.html", "utf8");
     const appJs = fs.readFileSync("site/app.js", "utf8");
     const css = fs.readFileSync("site/styles/instagram.css", "utf8");
     assert.match(igHtml, /id="story-loader"[^>]*class="story-loader"[^>]*hidden/);
@@ -2864,12 +2865,11 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       { file: "site/videos/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
       { file: "site/videos/lives/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
       { file: "site/videos/mv/index.html", page: "videos", modulePath: "/modules/videos.js", cssPath: "/styles/videos.css" },
-      { file: "site/sns/index.html", page: "sns", modulePath: "/modules/instagram.js", cssPath: "/styles/sns.css" },
-      { file: "site/sns/instagram/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
-      { file: "site/sns/instagram/reels/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
-      { file: "site/sns/instagram/channel/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
-      { file: "site/sns/rednote/index.html", page: "rednote", modulePath: "/modules/rednote.js", cssPath: "/styles/rednote.css" },
-      { file: "site/sns/setlog/index.html", page: "setlog", modulePath: "/modules/setlog.js", cssPath: "/styles/setlog.css" },
+      { file: "site/instagram/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/instagram/reels/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/instagram/channel/index.html", page: "instagram", modulePath: "/modules/instagram.js", cssPath: "/styles/instagram.css" },
+      { file: "site/rednote/index.html", page: "rednote", modulePath: "/modules/rednote.js", cssPath: "/styles/rednote.css" },
+      { file: "site/setlog/index.html", page: "setlog", modulePath: "/modules/setlog.js", cssPath: "/styles/setlog.css" },
     ];
 
     assert.equal(fs.existsSync("site/styles.css"), false, "legacy monolithic site/styles.css should be removed");
@@ -2981,8 +2981,8 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
 
     // 3-2: popstate does not fall back to data-album / data-video-sub when HTTP pathname is present
     assert.match(appJs, /const useDomSubFallback = window\.location\.protocol === "file:" \|\| rawSegments\.length === 0;/);
-    assert.match(appJs, /const albumCandidate = second \|\| \(useDomSubFallback \? pageAlbum\.toLowerCase\(\) : ""\);/);
-    assert.match(appJs, /const videoSubCandidate = second \|\| \(useDomSubFallback \? pageVideoSub\.toLowerCase\(\) : ""\);/);
+    assert.match(appJs, /const albumCandidate = second\.toLowerCase\(\) \|\| \(useDomSubFallback \? pageAlbum\.toLowerCase\(\) : ""\);/);
+    assert.match(appJs, /const videoSubCandidate = second\.toLowerCase\(\) \|\| \(useDomSubFallback \? pageVideoSub\.toLowerCase\(\) : ""\);/);
 
     // 3-3: init() does not unconditionally overwrite URL (e.g. /videos/lives -> /videos)
     const initBody = appJs.slice(appJs.indexOf("async function init()"));
@@ -3007,12 +3007,11 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       "site/videos/index.html",
       "site/videos/lives/index.html",
       "site/videos/mv/index.html",
-      "site/sns/index.html",
-      "site/sns/instagram/index.html",
-      "site/sns/instagram/reels/index.html",
-      "site/sns/instagram/channel/index.html",
-      "site/sns/rednote/index.html",
-      "site/sns/setlog/index.html",
+      "site/instagram/index.html",
+      "site/instagram/reels/index.html",
+      "site/instagram/channel/index.html",
+      "site/rednote/index.html",
+      "site/setlog/index.html",
       "site/login/index.html",
       "site/admin/index.html",
       "site/404.html",
@@ -3252,26 +3251,19 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.doesNotMatch(adminJs, /#item=/);
     assert.match(adminJs, /\?item=\$\{encodeURIComponent\(docId\)\}/);
 
-    // 1-3: Home tiles & SNS menu rows use semantic <a href> tags and preserve link CSS styling
+    // 1-3: Home tiles use semantic <a href> links directly to top-level routes and legacy /sns hub UI is removed
     const homeJs = fs.readFileSync("site/modules/home.js", "utf8");
     const homeCss = fs.readFileSync("site/styles/home.css", "utf8");
-    const snsCss = fs.readFileSync("site/styles/sns.css", "utf8");
 
     assert.doesNotMatch(homeJs, /<button[^>]*data-home-app=/);
-    for (const href of ["/sns/instagram", "/sns/rednote", "/sns/setlog", "/musics", "/videos", "/photos"]) {
+    for (const href of ["/instagram", "/rednote", "/setlog", "/musics", "/videos", "/photos"]) {
       assert.match(homeJs, new RegExp(`<a href="${href.replace(/\//g, "\\/")}" class="home-app-tile`));
     }
-    const snsMenuBody = appJs.slice(
-      appJs.indexOf("function renderSnsMenu()"),
-      appJs.indexOf("function renderSnsView(")
-    );
-    assert.doesNotMatch(snsMenuBody, /<article class="sns-menu-row"/);
-    assert.match(snsMenuBody, /<a href="\/sns\/instagram" class="sns-menu-row"/);
-    assert.match(snsMenuBody, /<a href="\/sns\/setlog" class="sns-menu-row"/);
-    assert.match(snsMenuBody, /<a href="\/sns\/rednote" class="sns-menu-row"/);
-    assert.match(snsMenuBody, /<a href="\/sns\/\$\{encodeURIComponent\(sub\.id\)\}" class="sns-menu-row"/);
+    assert.doesNotMatch(appJs, /function renderSnsMenu\(|sns-menu-row|\/sns\b/);
+    assert.equal(fs.existsSync("site/sns"), false);
+    assert.equal(fs.existsSync("site/styles/sns.css"), false);
 
-    // keydown handler should not hijack Enter on native <a> links (.home-app-tile, .sns-menu-row)
+    // keydown handler should not hijack Enter on native <a> links (.home-app-tile)
     const keydownBody = appJs.slice(
       appJs.indexOf('els.grid?.addEventListener("keydown"'),
       appJs.indexOf("// Clip Player Events")
@@ -3279,29 +3271,135 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.doesNotMatch(keydownBody, /\.home-app-tile|\.sns-menu-row/);
 
     assert.match(homeCss, /\.home-app-tile\s*\{[\s\S]*?color:\s*inherit;[\s\S]*?text-decoration:\s*none;/);
-    assert.match(snsCss, /\.sns-menu-row\s*\{[\s\S]*?color:\s*inherit;[\s\S]*?text-decoration:\s*none;/);
 
-    // 2-3: Static HTML pages for /sns/instagram/reels & /sns/instagram/channel with pre-applied is-ig-channel class
-    const reelsHtml = fs.readFileSync("site/sns/instagram/reels/index.html", "utf8");
-    const channelHtml = fs.readFileSync("site/sns/instagram/channel/index.html", "utf8");
+    // 2-3: Static HTML pages for /instagram/reels & /instagram/channel with pre-applied is-ig-channel class
+    const reelsHtml = fs.readFileSync("site/instagram/reels/index.html", "utf8");
+    const channelHtml = fs.readFileSync("site/instagram/channel/index.html", "utf8");
     assert.match(reelsHtml, /<body data-page="instagram" data-ig-view="reels">/);
     assert.match(channelHtml, /<body class="is-ig-channel" data-page="instagram" data-ig-view="channel">/);
 
     const redirects = fs.readFileSync("site/_redirects", "utf8");
     assert.doesNotMatch(redirects, /:\w+.*\s200\b/, "_redirects must not use placeholder 200 rewrites that shadow static subdirectories");
+    assert.doesNotMatch(redirects, /\/sns\b/, "_redirects must not contain /sns rules");
 
     const vercelConfig = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
     const rewriteSources = (vercelConfig.rewrites || []).map((r) => r.source);
-    assert.equal(rewriteSources.includes("/sns/instagram/reels"), false);
-    assert.equal(rewriteSources.includes("/sns/instagram/channel"), false);
-    assert.equal(rewriteSources.includes("/sns/instagram/reels/:reelId"), true);
+    assert.equal(rewriteSources.includes("/instagram/reels"), false);
+    assert.equal(rewriteSources.includes("/instagram/channel"), false);
+    assert.equal(rewriteSources.includes("/instagram/reels/:reelId"), true);
     assert.ok(
-      rewriteSources.some((s) => s.startsWith("/sns/instagram/:postId") && s.includes("(?!reels$|channel$)")),
+      rewriteSources.some((s) => s.startsWith("/instagram/:postId") && s.includes("(?!reels$|channel$)")),
       "vercel instagram postId rewrite must exclude static reels/channel directories"
     );
-    assert.ok(
-      rewriteSources.some((s) => s.startsWith("/sns/:platform") && s.includes("(?!instagram$|rednote$|setlog$)")),
-      "vercel sns platform rewrite must exclude static instagram/rednote/setlog directories"
+    assert.equal(
+      rewriteSources.some((s) => s.includes("/sns")),
+      false,
+      "vercel rewrites must not contain /sns routes"
     );
+  });
+
+  it("renders list/feed text and layout immediately with lazy images and theme-matched placeholders while excluding IG channel, Setlog, and detail viewers", async () => {
+    const fs = await import("node:fs");
+    const { createPageLoaderController, resetPageLoaderCache } = await importProjectModule(
+      "site/modules/page-loader.js"
+    );
+    const { buildChatLogGroupsHtml } = await importProjectModule("site/modules/setlog.js");
+
+    // 1) page-loader skipMediaWait reveals overlay immediately without waiting for lazy images
+    resetPageLoaderCache();
+    let fadeClassAdded = false;
+    const overlayEl = {
+      hidden: false,
+      classList: {
+        add(c) {
+          if (c === "is-hidden") fadeClassAdded = true;
+        },
+        remove() {},
+      },
+      addEventListener() {},
+    };
+    let lazyUpgraded = false;
+    const containerEl = {
+      querySelectorAll: () => [
+        {
+          getAttribute: (k) => (k === "loading" ? "lazy" : k === "src" ? "/img.jpg" : null),
+          set loading(v) {
+            if (v === "eager") lazyUpgraded = true;
+          },
+          complete: false,
+          naturalWidth: 0,
+        },
+      ],
+    };
+    const loader = createPageLoaderController({
+      overlayEl,
+      getContainerEl: () => containerEl,
+    });
+    const res = await loader.waitAndReveal({ skipMediaWait: true });
+    assert.equal(res.skipped, true);
+    assert.equal(lazyUpgraded, false, "skipMediaWait must not upgrade loading=lazy images to eager");
+
+    // 2) app.js uses isLazyFeedView() -> skipMediaWait for lists/feeds while excluding home, IG channel, Setlog, and detail views
+    const appJs = fs.readFileSync("site/app.js", "utf8");
+    assert.match(appJs, /function isLazyFeedView\(\)/);
+    assert.match(appJs, /skipMediaWait:\s*isLazyFeedView\(\)/);
+    assert.match(appJs, /if \(state\.selectedSnsPlatform === "setlog"\) return false;/);
+    assert.match(appJs, /if \(state\.igChannelOpen \|\| state\.selectedIgPostId \|\| state\.selectedIgReelId\)/);
+    assert.match(appJs, /return !state\.selectedRnPostId;/);
+
+    // 3) Excluded targets (Setlog, IG channel, IG/Rednote detail views, reels/story/lightbox modals) do not use loading="lazy"
+    const chatHtml = buildChatLogGroupsHtml(
+      [
+        {
+          id: "sl-1",
+          dateLabel: "2026.12.18",
+          messages: [
+            { origIdx: 0, kind: "photo", title: "p", url: "https://example.com/a.jpg", showAvatar: true },
+            { origIdx: 1, kind: "video", title: "v", poster: "https://example.com/b.jpg", videoUrl: "https://example.com/b.mp4", showAvatar: true },
+          ],
+        },
+      ],
+      { scope: "ig-channel", clipBadge: "" }
+    );
+    assert.doesNotMatch(chatHtml, /loading="lazy"/, "IG channel / Setlog chat logs must not use loading=lazy");
+    const setlogJs = fs.readFileSync("site/modules/setlog.js", "utf8");
+    assert.doesNotMatch(setlogJs, /loading="lazy"/);
+
+    const igJs = fs.readFileSync("site/modules/instagram.js", "utf8");
+    const igArticleBlock = igJs.slice(
+      igJs.indexOf("function buildInstagramSlideInnerHtml"),
+      igJs.indexOf("function syncActiveSlidePlayback")
+    );
+    assert.doesNotMatch(igArticleBlock, /loading="lazy"/, "Instagram single post detail must not use loading=lazy");
+
+    const rnJs = fs.readFileSync("site/modules/rednote.js", "utf8");
+    const rnDetailBlock = rnJs.slice(
+      rnJs.indexOf("export function renderRednotePostDetail"),
+      rnJs.indexOf("function hydrateRednoteVideoThumbs")
+    );
+    assert.doesNotMatch(rnDetailBlock, /loading="lazy"/, "Rednote single post detail must not use loading=lazy");
+
+    for (const igPage of [
+      "site/instagram/index.html",
+      "site/instagram/reels/index.html",
+      "site/instagram/channel/index.html",
+    ]) {
+      const html = fs.readFileSync(igPage, "utf8");
+      assert.doesNotMatch(html, /loading="lazy"/, `${igPage} viewer modals must not use loading=lazy`);
+    }
+
+    // 4) List/feed thumbnail containers use theme background (var(--bg)) and fixed aspect ratios to prevent CLS
+    const photosCss = fs.readFileSync("site/styles/photos.css", "utf8");
+    const rednoteCss = fs.readFileSync("site/styles/rednote.css", "utf8");
+    const videosCss = fs.readFileSync("site/styles/videos.css", "utf8");
+    const musicsCss = fs.readFileSync("site/styles/musics.css", "utf8");
+    const igCss = fs.readFileSync("site/styles/instagram.css", "utf8");
+    assert.match(photosCss, /\.photo-grid-thumb\s*\{[\s\S]*?aspect-ratio:\s*4 \/ 5;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(rednoteCss, /\.rn-card-media\s*\{[\s\S]*?aspect-ratio:\s*4 \/ 5;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(videosCss, /\.live-thumb\s*\{[\s\S]*?aspect-ratio:\s*9 \/ 16;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(videosCss, /\.wide-video-thumb\s*\{[\s\S]*?aspect-ratio:\s*16 \/ 9;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(musicsCss, /\.sc-track-cover-wrap\s*\{[\s\S]*?width:\s*78px;[\s\S]*?height:\s*78px;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(igCss, /\.ig-grid-cell\s*\{[\s\S]*?aspect-ratio:\s*4 \/ 5;[\s\S]*?background-color:\s*var\(--bg\);/);
+    assert.match(igCss, /\.ig-reel-cell\s*\{[\s\S]*?aspect-ratio:\s*9 \/ 16;[\s\S]*?background-color:\s*var\(--bg\);/);
   });
 });

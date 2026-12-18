@@ -660,7 +660,7 @@ function renderInstagramArticleHtml(post, state) {
       <div class="ig-post-header">
         <div class="ig-post-author">
           <div class="ig-author-avatar">
-            <img src="${escapeHtml(post.avatar || "/assets/instagram-profile.jpg")}" alt="" loading="lazy" decoding="async" />
+            <img src="${escapeHtml(post.avatar || "/assets/instagram-profile.jpg")}" alt="" decoding="async" />
           </div>
           <div class="ig-author-meta">
             <span class="ig-author-name">${escapeHtml(post.account)}</span>
