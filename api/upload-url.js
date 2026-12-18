@@ -1,6 +1,7 @@
 import { requireAdmin } from "./_lib/auth.js";
 import { methodNotAllowed, readJsonBody, sendJson } from "./_lib/http.js";
 import {
+  MEDIA_CACHE_CONTROL,
   buildMediaKey,
   createPresignedUpload,
   isR2Configured,
@@ -19,6 +20,7 @@ function createLocalUpload(filename, contentType) {
     publicUrl: `/r2-upload/${key}`,
     key,
     contentType: mime,
+    cacheControl: MEDIA_CACHE_CONTROL,
   };
 }
 

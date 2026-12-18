@@ -190,6 +190,7 @@ describe("upload-url api", () => {
       assert.equal(res.status, 200);
       assert.ok(res.json.key.startsWith(`uploads/${folder}/`));
       assert.equal(res.json.publicUrl, `/r2-upload/${res.json.key}`);
+      assert.equal(res.json.cacheControl, "public, max-age=31536000, immutable");
     });
   }
 });

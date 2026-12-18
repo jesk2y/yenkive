@@ -1048,10 +1048,28 @@ export async function buildPayloadForChannel(ctx) {
     if (uploadedAudioUrl) {
       try {
         durationSec = await new Promise((resolve) => {
-          const audio = new Audio(uploadedAudioUrl);
-          audio.onloadedmetadata = () => resolve(Math.round(audio.duration || 180));
-          audio.onerror = () => resolve(180);
-          setTimeout(() => resolve(180), 3000);
+          const audio = new Audio();
+          audio.preload = "metadata";
+          let settled = false;
+          const finish = (sec) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            audio.onloadedmetadata = null;
+            audio.onerror = null;
+            audio.pause?.();
+            if (typeof audio.removeAttribute === "function") {
+              audio.removeAttribute("src");
+            } else {
+              audio.src = "";
+            }
+            audio.load?.();
+            resolve(sec);
+          };
+          const timer = setTimeout(() => finish(180), 3000);
+          audio.onloadedmetadata = () => finish(Math.round(audio.duration || 180));
+          audio.onerror = () => finish(180);
+          audio.src = uploadedAudioUrl;
         });
       } catch {}
     }

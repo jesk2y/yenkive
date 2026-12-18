@@ -479,6 +479,16 @@ export function renderUploadedVideoPreview(ctx) {
 
 export function renderUploadedAudioPreview(ctx) {
   const { state, els } = ctx;
+  const prevAudio = els.uploadedAudioPreview?.querySelector?.("#admin-audio-player");
+  if (prevAudio) {
+    prevAudio.pause?.();
+    if (typeof prevAudio.removeAttribute === "function") {
+      prevAudio.removeAttribute("src");
+    } else {
+      prevAudio.src = "";
+    }
+    prevAudio.load?.();
+  }
   if (!state.uploadedAudio?.url) {
     els.uploadedAudioPreview.hidden = true;
     els.uploadedAudioPreview.innerHTML = "";
@@ -490,7 +500,7 @@ export function renderUploadedAudioPreview(ctx) {
       <span class="uploaded-file-name">🎵 ${escapeHtml(state.uploadedAudio.name || "업로드된 음원")}</span>
       <button type="button" class="btn btn-danger btn-sm" id="remove-audio-btn">제거</button>
     </div>
-    <audio id="admin-audio-player" src="${escapeHtml(state.uploadedAudio.url)}" controls style="width:100%; margin-top:6px;"></audio>
+    <audio id="admin-audio-player" src="${escapeHtml(state.uploadedAudio.url)}" controls preload="metadata" style="width:100%; margin-top:6px;"></audio>
   `;
   const removeBtn = document.getElementById("remove-audio-btn");
   if (removeBtn) {

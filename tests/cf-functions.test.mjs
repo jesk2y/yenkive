@@ -184,6 +184,7 @@ describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {
     const data = await ok.json();
     assert.match(data.key, /^uploads\/photos\/.*\.jpg$/);
     assert.equal(data.publicUrl, `https://pub-test.r2.dev/${data.key}`);
+    assert.equal(data.cacheControl, "public, max-age=31536000, immutable");
     assert.match(
       data.uploadUrl,
       /^https:\/\/acc1234567890\.r2\.cloudflarestorage\.com\/yenkive-media\/uploads\/photos\//

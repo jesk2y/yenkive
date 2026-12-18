@@ -93,13 +93,17 @@ async function handleLocalUpload(req, res, url) {
   res.end("OK");
 }
 
+const MEDIA_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
 async function handleMediaRequest(req, res, pathname) {
   const prefix = MEDIA_URL_PREFIXES.find((p) => pathname.startsWith(p));
   let rel = decodeURIComponent(pathname.slice(prefix.length));
   if (prefix === "/uploads/") {
     rel = "uploads/" + rel;
   }
-  const served = await serveFileIfExists(req, res, safeResolve(LOCAL_MEDIA_DIR, rel));
+  const served = await serveFileIfExists(req, res, safeResolve(LOCAL_MEDIA_DIR, rel), 200, {
+    cacheControl: MEDIA_CACHE_CONTROL,
+  });
   if (!served) sendNotFound(res);
 }
 

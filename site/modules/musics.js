@@ -16,10 +16,75 @@ const SC_PLAY_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="t
 const SC_PAUSE_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`;
 
 const musicBlobCache = new Map();
+const preconnectedAudioOrigins = new Set();
 let lastActiveLyricIdx = -1;
 let lyricScrollRaf = null;
 let cachedLyricsKey = "";
 let cachedLyricsLines = [];
+let audioLoadSeq = 0;
+let pendingMetadataAudio = null;
+let pendingMetadataHandler = null;
+
+function preconnectAudioOrigin(tracks) {
+  if (typeof document === "undefined" || !document.head) return;
+  for (const track of tracks || []) {
+    const rawUrl = String(track?.audioUrl || "").trim();
+    if (!/^https?:\/\//i.test(rawUrl)) continue;
+    try {
+      const origin = new URL(rawUrl).origin;
+      if (!origin || preconnectedAudioOrigins.has(origin)) continue;
+      if (
+        typeof window !== "undefined" &&
+        window.location?.origin &&
+        origin === window.location.origin
+      ) {
+        preconnectedAudioOrigins.add(origin);
+        continue;
+      }
+      preconnectedAudioOrigins.add(origin);
+      const link = document.createElement?.("link");
+      if (link) {
+        link.rel = "preconnect";
+        link.href = origin;
+        document.head.appendChild?.(link);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+}
+
+function clearPendingMetadataListener(audio) {
+  if (pendingMetadataHandler) {
+    const target = pendingMetadataAudio || audio;
+    target?.removeEventListener?.("loadedmetadata", pendingMetadataHandler);
+    pendingMetadataAudio = null;
+    pendingMetadataHandler = null;
+  }
+}
+
+export function abortAudioLoad(audio, { resetPreload = false } = {}) {
+  audioLoadSeq += 1;
+  if (!audio) return;
+  clearPendingMetadataListener(audio);
+  audio.pause?.();
+
+  const currentSrc =
+    (typeof audio.getAttribute === "function" ? audio.getAttribute("src") : "") ||
+    audio.src ||
+    "";
+  if (currentSrc) {
+    if (typeof audio.removeAttribute === "function") {
+      audio.removeAttribute("src");
+    } else if ("src" in audio) {
+      audio.src = "";
+    }
+    audio.load?.();
+  }
+  if (resetPreload) {
+    audio.preload = "none";
+  }
+}
 
 function getCachedParsedLyrics(activeTrack) {
   const key = `${activeTrack.id}|${activeTrack.syncData?.length || 0}|${activeTrack.description || ""}`;
@@ -346,7 +411,10 @@ export function syncMusicUI(ctx) {
 
   if (state.activeTab !== "musics") return;
 
-  const heroBtn = document.getElementById("sc-hero-play-btn");
+  const heroBtn =
+    typeof document !== "undefined"
+      ? document.getElementById?.("sc-hero-play-btn")
+      : null;
   setPlayPauseIcon(heroBtn, state.musicPlaying);
 
   const trackById = new Map(tracks.map((t) => [t.id, t]));
@@ -381,7 +449,7 @@ export function playMusicTrack(ctx, trackId, seekRatio = null) {
   const { state, els } = ctx;
   const tracks = getMusicTracks(ctx.getItemsForChannel("musics"), ctx.PROFILE_AVATAR);
   const track = tracks.find((t) => t.id === trackId) || tracks[0];
-  if (!track) return;
+  if (!track || !els.scAudio) return;
 
   const isSame = state.currentMusicId === track.id;
 
@@ -390,8 +458,19 @@ export function playMusicTrack(ctx, trackId, seekRatio = null) {
       els.scAudio.pause();
       state.musicPlaying = false;
     } else {
+      const playSeq = audioLoadSeq;
+      els.scAudio.preload = "metadata";
       const p = els.scAudio.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
+      if (p && typeof p.catch === "function") {
+        p.catch((err) => {
+          if (playSeq !== audioLoadSeq || err?.name === "AbortError") return;
+          if (state.musicPlaying) {
+            state.musicPlaying = false;
+            syncMusicUI(ctx);
+            ctx.syncVideoWakeLock?.();
+          }
+        });
+      }
       state.musicPlaying = true;
     }
     syncMusicUI(ctx);
@@ -399,31 +478,61 @@ export function playMusicTrack(ctx, trackId, seekRatio = null) {
     return;
   }
 
+  const normalizedSeek =
+    seekRatio !== null && Number.isFinite(Number(seekRatio))
+      ? Math.max(0, Math.min(1, Number(seekRatio)))
+      : null;
+
   if (!isSame) {
+    abortAudioLoad(els.scAudio);
     state.currentMusicId = track.id;
-    state.musicProgress = seekRatio !== null ? seekRatio : 0;
+    state.musicProgress = normalizedSeek !== null ? normalizedSeek : 0;
+    els.scAudio.preload = "metadata";
     els.scAudio.src = buildSynthTrackUrl(track);
-    els.scAudio.load();
+  } else {
+    clearPendingMetadataListener(els.scAudio);
+    els.scAudio.preload = "metadata";
   }
 
+  const requestSeq = audioLoadSeq;
+  const needsDeferredSeek =
+    normalizedSeek !== null &&
+    (isSame || normalizedSeek > 0) &&
+    Number(els.scAudio.readyState || 0) < 1;
+
   const startAt = () => {
+    if (requestSeq !== audioLoadSeq) return;
+    clearPendingMetadataListener(els.scAudio);
     const dur =
       Number.isFinite(els.scAudio.duration) && els.scAudio.duration > 0
         ? els.scAudio.duration
         : track.durationSec || 12;
-    if (seekRatio !== null) {
-      els.scAudio.currentTime = Math.max(0, Math.min(dur - 0.05, seekRatio * dur));
-      state.musicProgress = seekRatio;
+    if (normalizedSeek !== null && (isSame || normalizedSeek > 0)) {
+      els.scAudio.currentTime = Math.max(0, Math.min(dur - 0.05, normalizedSeek * dur));
+      state.musicProgress = normalizedSeek;
     }
     const p = els.scAudio.play();
-    if (p && typeof p.catch === "function") p.catch(() => {});
+    if (p && typeof p.catch === "function") {
+      p.catch((err) => {
+        if (requestSeq !== audioLoadSeq || err?.name === "AbortError") return;
+        if (state.musicPlaying) {
+          state.musicPlaying = false;
+          syncMusicUI(ctx);
+          ctx.syncVideoWakeLock?.();
+        }
+      });
+    }
     state.musicPlaying = true;
     syncMusicUI(ctx);
     ctx.syncVideoWakeLock?.();
   };
 
-  if (seekRatio !== null && els.scAudio.readyState < 1) {
+  if (needsDeferredSeek) {
+    pendingMetadataAudio = els.scAudio;
+    pendingMetadataHandler = startAt;
     els.scAudio.addEventListener("loadedmetadata", startAt, { once: true });
+    els.scAudio.load?.();
+    syncMusicUI(ctx);
   } else {
     startAt();
   }
@@ -434,13 +543,15 @@ export function stepMusicTrack(ctx, delta) {
   if (!tracks.length) return;
   const idx = tracks.findIndex((t) => t.id === ctx.state.currentMusicId);
   const nextIdx = idx < 0 ? 0 : (idx + delta + tracks.length) % tracks.length;
-  playMusicTrack(ctx, tracks[nextIdx].id, 0);
+  playMusicTrack(ctx, tracks[nextIdx].id, null);
 }
 
 export function stopMusicPlayer(ctx) {
   const { state, els } = ctx;
-  els.scAudio.pause();
-  els.scAudio.currentTime = 0;
+  abortAudioLoad(els.scAudio, { resetPreload: true });
+  if (els.scAudio) {
+    els.scAudio.currentTime = 0;
+  }
   state.currentMusicId = null;
   state.musicPlaying = false;
   state.musicProgress = 0;
@@ -454,6 +565,7 @@ export function renderMusicsView(ctx, { append = false } = {}) {
   els.emptyState.hidden = true;
 
   const tracks = getMusicTracks(ctx.getItemsForChannel("musics"), ctx.PROFILE_AVATAR);
+  preconnectAudioOrigin(tracks);
   if (tracks.length === 0) {
     els.grid.innerHTML = "";
     els.emptyState.hidden = false;
@@ -658,6 +770,12 @@ export function bindMusicEvents(ctx) {
         ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
         : 0;
     playMusicTrack(ctx, state.currentMusicId, ratio);
+  });
+  els.scAudio?.addEventListener("loadedmetadata", () => {
+    syncMusicUI(ctx);
+  });
+  els.scAudio?.addEventListener("durationchange", () => {
+    syncMusicUI(ctx);
   });
   els.scAudio?.addEventListener("timeupdate", () => {
     const dur = els.scAudio.duration;

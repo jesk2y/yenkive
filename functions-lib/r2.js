@@ -4,6 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createHttpError } from "./http.js";
 
 const PRESIGN_EXPIRES_SECONDS = 600;
+export const MEDIA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 const FOLDER_BY_MIME_PREFIX = [
   ["image/", "photos"],
@@ -125,6 +126,7 @@ export async function createPresignedUpload({
     Bucket: cfg.bucketName,
     Key: key,
     ContentType: mime,
+    CacheControl: MEDIA_CACHE_CONTROL,
   });
   const uploadUrl = await getSignedUrl(client, command, {
     expiresIn: PRESIGN_EXPIRES_SECONDS,
@@ -135,5 +137,6 @@ export async function createPresignedUpload({
     publicUrl: `${cfg.publicUrl}/${key}`,
     key,
     contentType: mime,
+    cacheControl: MEDIA_CACHE_CONTROL,
   };
 }

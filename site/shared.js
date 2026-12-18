@@ -251,12 +251,15 @@ async function apiJsonRequest(url, options = {}) {
   return data;
 }
 
-function uploadBlobWithProgress(uploadUrl, file, contentType, onProgress) {
+function uploadBlobWithProgress(uploadUrl, file, contentType, onProgress, cacheControl = "") {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl, true);
     if (contentType) {
       xhr.setRequestHeader("Content-Type", contentType);
+    }
+    if (cacheControl) {
+      xhr.setRequestHeader("Cache-Control", cacheControl);
     }
 
     xhr.upload.addEventListener("progress", (e) => {
@@ -386,7 +389,8 @@ function createAdminHandle(user) {
           signed.uploadUrl,
           file,
           signed.contentType || contentType,
-          onProgress
+          onProgress,
+          signed.cacheControl || ""
         );
         return { url: signed.publicUrl, key: signed.key };
       },

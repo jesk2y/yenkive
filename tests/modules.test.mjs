@@ -3402,4 +3402,173 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(igCss, /\.ig-grid-cell\s*\{[\s\S]*?aspect-ratio:\s*4 \/ 5;[\s\S]*?background-color:\s*var\(--bg\);/);
     assert.match(igCss, /\.ig-reel-cell\s*\{[\s\S]*?aspect-ratio:\s*9 \/ 16;[\s\S]*?background-color:\s*var\(--bg\);/);
   });
+
+  it("streams audio progressively without multi-track preload, aborts previous load on switch/stop, and enforces preload=metadata on admin audio", async () => {
+    const fs = await import("node:fs");
+    const {
+      playMusicTrack,
+      stepMusicTrack,
+      stopMusicPlayer,
+      renderMusicsView,
+    } = await importProjectModule("site/modules/musics.js");
+
+    // 1) Musics HTML has single <audio id="sc-audio" preload="none"> and track cards render zero <audio> elements
+    const musicsHtml = fs.readFileSync("site/musics/index.html", "utf8");
+    assert.match(musicsHtml, /<audio id="sc-audio"[^>]*preload="none"/);
+
+    const events = [];
+    const metadataListeners = new Set();
+    let audioSrc = "";
+    const scAudio = {
+      preload: "none",
+      readyState: 0,
+      duration: 180,
+      currentTime: 0,
+      get src() {
+        return audioSrc;
+      },
+      set src(v) {
+        audioSrc = v;
+        events.push(`src:${v}`);
+      },
+      getAttribute(name) {
+        return name === "src" ? audioSrc : null;
+      },
+      removeAttribute(name) {
+        if (name === "src") {
+          audioSrc = "";
+          events.push("removeSrc");
+        }
+      },
+      pause() {
+        events.push("pause");
+      },
+      load() {
+        events.push("load");
+      },
+      play() {
+        events.push(`play:${audioSrc}`);
+        return Promise.resolve();
+      },
+      addEventListener(type, fn) {
+        if (type === "loadedmetadata") metadataListeners.add(fn);
+      },
+      removeEventListener(type, fn) {
+        if (type === "loadedmetadata") metadataListeners.delete(fn);
+      },
+    };
+
+    const tracksDocs = [
+      {
+        id: "t-1",
+        data: {
+          channel: "musics",
+          title: "Track One",
+          date: "2026-12-18",
+          durationSec: 200,
+          audioUrl: "https://media.example.com/uploads/audios/one.mp3",
+        },
+      },
+      {
+        id: "t-2",
+        data: {
+          channel: "musics",
+          title: "Track Two",
+          date: "2026-12-17",
+          durationSec: 180,
+          audioUrl: "https://media.example.com/uploads/audios/two.mp3",
+        },
+      },
+    ];
+
+    const grid = { className: "", innerHTML: "", querySelectorAll: () => [] };
+    const ctx = {
+      PROFILE_AVATAR: "/avatar.png",
+      state: {
+        activeTab: "musics",
+        visibleCount: 10,
+        renderedCount: 0,
+        currentMusicId: null,
+        musicPlaying: false,
+        musicProgress: 0,
+      },
+      els: {
+        grid,
+        activeTagBar: { hidden: true },
+        emptyState: { hidden: true },
+        emptyDesc: { textContent: "" },
+        scAudio,
+        scMiniPlayer: { hidden: true },
+        scMiniCoverImg: { src: "", getAttribute: () => "" },
+        scMiniTitle: { textContent: "" },
+        scMiniSub: { textContent: "" },
+        scMiniToggle: { dataset: {}, innerHTML: "" },
+        scMiniProgressFill: { style: { width: "0%" } },
+        scLyricsModal: { hidden: true },
+      },
+      getItemsForChannel: () => tracksDocs,
+      hasMoreForChannel: () => false,
+      updateInfiniteSentinel: () => {},
+      syncVideoWakeLock: () => {},
+    };
+
+    const preconnectLinks = [];
+    const origDocument = globalThis.document;
+    globalThis.document = {
+      head: {
+        appendChild(el) {
+          preconnectLinks.push(el);
+        },
+      },
+      createElement(tag) {
+        return { tagName: tag.toUpperCase(), rel: "", href: "" };
+      },
+      getElementById: () => null,
+    };
+
+    try {
+      renderMusicsView(ctx);
+      assert.doesNotMatch(grid.innerHTML, /<audio[\s>]/i);
+      assert.equal(preconnectLinks.length, 1);
+      assert.equal(preconnectLinks[0].rel, "preconnect");
+      assert.equal(preconnectLinks[0].href, "https://media.example.com");
+
+      // 2) Deferred seek (>0) on Track 1 attaches metadata listener with preload="metadata"
+      playMusicTrack(ctx, "t-1", 0.5);
+      assert.equal(scAudio.preload, "metadata");
+      assert.equal(metadataListeners.size, 1);
+
+      // 3) Switching to Track 2 via stepMusicTrack cleanly aborts Track 1 (removes pending listener, pauses, clears src+load) and plays Track 2 immediately
+      events.length = 0;
+      stepMusicTrack(ctx, 1);
+      assert.equal(metadataListeners.size, 0, "pending loadedmetadata listener from previous track must be removed");
+      assert.deepEqual(events, [
+        "pause",
+        "removeSrc",
+        "load",
+        "src:https://media.example.com/uploads/audios/two.mp3",
+        "play:https://media.example.com/uploads/audios/two.mp3",
+      ]);
+      assert.equal(ctx.state.currentMusicId, "t-2");
+      assert.equal(ctx.state.musicPlaying, true);
+
+      // 4) stopMusicPlayer aborts active network stream and resets preload="none"
+      events.length = 0;
+      stopMusicPlayer(ctx);
+      assert.deepEqual(events, ["pause", "removeSrc", "load"]);
+      assert.equal(scAudio.preload, "none");
+      assert.equal(ctx.state.currentMusicId, null);
+    } finally {
+      globalThis.document = origDocument;
+    }
+
+    // 5) Admin audio tags & JS Audio probe enforce preload="metadata" and cleanup
+    const lyricsModalJs = fs.readFileSync("site/admin-modules/lyrics-modal.js", "utf8");
+    const uploaderJs = fs.readFileSync("site/admin-modules/media-uploader.js", "utf8");
+    const channelFormsJs = fs.readFileSync("site/admin-modules/channel-forms.js", "utf8");
+    assert.match(lyricsModalJs, /<audio id="modal-lyric-audio"[^>]*preload="metadata"/);
+    assert.match(uploaderJs, /<audio id="admin-audio-player"[^>]*preload="metadata"/);
+    assert.match(channelFormsJs, /audio\.preload\s*=\s*"metadata"/);
+    assert.match(channelFormsJs, /removeAttribute\("src"\)/);
+  });
 });

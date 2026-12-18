@@ -137,10 +137,45 @@ describe("dev-server routing", () => {
     assert.deepEqual(await res.json(), { authenticated: false });
   });
 
-  it("supports range requests for media playback", async () => {
+  it("supports range requests, suffix ranges, 416, HEAD, and media Cache-Control for audio streaming", async () => {
     const res = await fetch(`${BASE}/styles/common.css`, { headers: { range: "bytes=0-9" } });
     assert.equal(res.status, 206);
+    assert.equal(res.headers.get("accept-ranges"), "bytes");
+    assert.match(res.headers.get("content-range") || "", /^bytes 0-9\/\d+$/);
     assert.equal((await res.arrayBuffer()).byteLength, 10);
+
+    // Suffix byte range: bytes=-16
+    const suffixRes = await fetch(`${BASE}/styles/common.css`, { headers: { range: "bytes=-16" } });
+    assert.equal(suffixRes.status, 206);
+    assert.equal((await suffixRes.arrayBuffer()).byteLength, 16);
+
+    // Out-of-bounds range returns 416 Range Not Satisfiable
+    const invalidRes = await fetch(`${BASE}/styles/common.css`, {
+      headers: { range: "bytes=999999999-" },
+    });
+    assert.equal(invalidRes.status, 416);
+    assert.match(invalidRes.headers.get("content-range") || "", /^bytes \*\/\d+$/);
+
+    // HEAD returns headers without body
+    const headRes = await fetch(`${BASE}/styles/common.css`, { method: "HEAD" });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get("accept-ranges"), "bytes");
+    assert.equal((await headRes.arrayBuffer()).byteLength, 0);
+
+    // Uploaded audio in /r2-upload/ serves with Accept-Ranges, 206, and immutable Cache-Control
+    const fs = await import("node:fs");
+    const audioFiles = fs
+      .readdirSync("r2-upload/uploads/audios")
+      .filter((name) => name.endsWith(".mp3"));
+    if (audioFiles.length > 0) {
+      const audioRes = await fetch(`${BASE}/r2-upload/uploads/audios/${audioFiles[0]}`, {
+        headers: { range: "bytes=0-1023" },
+      });
+      assert.equal(audioRes.status, 206);
+      assert.equal(audioRes.headers.get("accept-ranges"), "bytes");
+      assert.equal(audioRes.headers.get("cache-control"), "public, max-age=31536000, immutable");
+      assert.equal((await audioRes.arrayBuffer()).byteLength, 1024);
+    }
   });
 
   for (const [pathname, expectedPage, expectedModule] of [

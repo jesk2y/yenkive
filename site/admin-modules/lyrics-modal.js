@@ -50,7 +50,7 @@ export function openLyricsModal(state, els) {
 
   if (els.modalAudioPreviewWrap) {
     els.modalAudioPreviewWrap.innerHTML = state.uploadedAudio?.url
-      ? `<audio id="modal-lyric-audio" src="${escapeHtml(state.uploadedAudio.url)}" controls style="width:100%; height:36px;"></audio>`
+      ? `<audio id="modal-lyric-audio" src="${escapeHtml(state.uploadedAudio.url)}" controls preload="metadata" style="width:100%; height:36px;"></audio>`
       : `<p class="field-hint" style="margin:0;">음원 파일을 먼저 업로드하면 재생하면서 시간 찍기를 쓸 수 있습니다.</p>`;
   }
 
@@ -69,7 +69,18 @@ export function openLyricsModal(state, els) {
 export function closeLyricsModal(els) {
   if (!els.lyricsEditorModal) return;
   const modalAudio = document.getElementById("modal-lyric-audio");
-  if (modalAudio) modalAudio.pause();
+  if (modalAudio) {
+    modalAudio.pause?.();
+    if (typeof modalAudio.removeAttribute === "function") {
+      modalAudio.removeAttribute("src");
+    } else {
+      modalAudio.src = "";
+    }
+    modalAudio.load?.();
+  }
+  if (els.modalAudioPreviewWrap) {
+    els.modalAudioPreviewWrap.innerHTML = "";
+  }
   els.lyricsEditorModal.hidden = true;
 }
 
