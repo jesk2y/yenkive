@@ -7,6 +7,7 @@
   --light-chrome-bg: #ffffff;
   --dark-chrome-bg: #0f0f12;
   --bottom-chrome-bg: #ffffff;
+  --brand-bar-height: calc(29px + env(safe-area-inset-top, 0px));
   --shell-width: 440px;
 
   /* Monochrome theme palette (with soft light gray topbar) */
@@ -91,6 +92,20 @@ body {
 }
 
 
+html:has(body.is-dark-theme),
+body.is-dark-theme,
+html:has(body.is-ig-channel),
+body.is-ig-channel {
+  --bottom-chrome-bg: var(--dark-chrome-bg);
+}
+
+html:has(body.is-home-screen),
+body.is-home-screen,
+html:has(body.is-login-screen),
+body.is-login-screen {
+  --bottom-chrome-bg: var(--home-chrome-bottom-bg);
+}
+
 @media (pointer: coarse) {
   :root {
     --outer-bg: var(--brand-topbar-bg);
@@ -157,6 +172,7 @@ img {
   max-width: var(--shell-width);
   height: 100vh;
   height: 100dvh;
+  padding-top: var(--brand-bar-height);
   background: var(--bg);
   display: flex;
   flex-direction: column;
@@ -187,16 +203,56 @@ img {
   color: var(--text);
 }
 
-/* Global Blue Brand Top Bar (top.webp) */
+/* Global Blue Brand Top Bar (fixed for Safari 26+ top chrome tinting) */
 .site-brand-bar {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--shell-width);
+  z-index: 60;
+  background-color: #145ea8;
   background: #145ea8;
   color: #ffffff;
   padding: calc(5px + env(safe-area-inset-top, 0px)) 14px 5px;
-  min-height: calc(29px + env(safe-area-inset-top, 0px));
+  min-height: var(--brand-bar-height);
+  height: var(--brand-bar-height);
   display: flex;
   align-items: center;
   flex-shrink: 0;
+}
+
+/* Safari 26+ Bottom Chrome Tint Bar (for pages without fixed bottom tabbar) */
+.site-bottom-chrome-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
   width: 100%;
+  max-width: var(--shell-width);
+  min-height: 2px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background-color: var(--bottom-chrome-bg);
+  pointer-events: none;
+  z-index: 38;
+}
+
+@media (max-width: 520px) {
+  .site-brand-bar,
+  .site-bottom-chrome-bar {
+    left: 0;
+    transform: none;
+    max-width: 100%;
+  }
+}
+
+body.is-dark-modal-open .site-brand-bar {
+  display: none;
+}
+
+body.is-dark-modal-open .site-bottom-chrome-bar {
+  background-color: #000000;
 }
 
 .site-brand-bar-link {
@@ -445,7 +501,7 @@ img {
   position: fixed;
   inset: 0;
   z-index: 125;
-  background: rgba(0, 0, 0, 0.94);
+  background: #000000;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -532,7 +588,7 @@ img {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: rgba(0, 0, 0, 0.94);
+  background: #000000;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -893,7 +949,7 @@ img {
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: calc(2px + env(safe-area-inset-bottom, 0px));
   background: var(--bg);
   scrollbar-width: thin;
   scrollbar-color: rgba(100, 116, 139, 0.35) transparent;

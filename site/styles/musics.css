@@ -264,6 +264,8 @@
 
 /* Sticky Bottom SoundCloud Mini Player */
 .sc-mini-player {
+  position: relative;
+  z-index: 42;
   flex-shrink: 0;
   background: #181a1f;
   color: #ffffff;
@@ -346,7 +348,7 @@
   position: fixed;
   inset: 0;
   z-index: 128;
-  background: rgba(0, 0, 0, 0.88);
+  background: #000000;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -357,7 +359,7 @@
   max-width: var(--shell-width);
   height: 100vh;
   height: 100dvh;
-  background: linear-gradient(180deg, #271a14 0%, #17191e 42%, #101216 100%);
+  background: linear-gradient(180deg, #000000 0%, #14161b 42%, #0c0e12 100%);
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -370,7 +372,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px;
+  background-color: #000000;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }

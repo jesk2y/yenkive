@@ -381,7 +381,7 @@
   position: fixed;
   inset: 0;
   z-index: 130;
-  background: rgba(0, 0, 0, 0.96);
+  background: #000000;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -828,7 +828,7 @@
   position: fixed;
   inset: 0;
   z-index: 135;
-  background: #080a0d;
+  background: #000000;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -841,7 +841,7 @@
 
 .reels-close-btn {
   position: fixed;
-  top: 16px;
+  top: calc(16px + env(safe-area-inset-top, 0px));
   right: 18px;
   z-index: 10;
   width: 38px;
@@ -1105,7 +1105,7 @@ body.is-ig-channel .mobile-shell::before {
 
 body.is-ig-channel .wa-header {
   position: absolute;
-  top: 0;
+  top: var(--brand-bar-height);
   left: 0;
   right: 0;
   z-index: 40;
@@ -1139,7 +1139,7 @@ body.is-ig-channel .wa-main {
 .ig-channel-log {
   position: relative;
   background: transparent !important;
-  padding-top: calc(92px + env(safe-area-inset-top, 0px));
+  padding-top: 64px;
 }
 
 .ig-channel-log > * {

@@ -1468,9 +1468,12 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(themeInitJs, /lightBottom:\s*"#ffffff"/);
     assert.match(themeInitJs, /darkBottom:\s*"#0f0f12"/);
     assert.match(themeInitJs, /desktopOuter:\s*"#000000"/);
-    assert.match(themeInitJs, /document\.documentElement\.style\.setProperty\("--bottom-chrome-bg", bottomBg\)/);
-    assert.match(themeInitJs, /document\.documentElement\.style\.backgroundColor = outerBg/);
-    assert.match(themeInitJs, /document\.body\.style\.backgroundColor = outerBg/);
+    assert.match(themeInitJs, /modalBlack:\s*"#000000"/);
+    assert.match(themeInitJs, /DARK_MODAL_IDS\s*=\s*\[[\s\S]*?"photo-lightbox"[\s\S]*?"clip-modal"[\s\S]*?"story-modal"[\s\S]*?"reels-modal"[\s\S]*?"sc-lyrics-modal"/);
+    assert.match(themeInitJs, /document\.documentElement\.style\.setProperty\("--bottom-chrome-bg", effectiveBottomBg\)/);
+    assert.match(themeInitJs, /document\.documentElement\.style\.backgroundColor = effectiveOuterBg/);
+    assert.match(themeInitJs, /document\.body\.style\.backgroundColor = effectiveOuterBg/);
+    assert.match(themeInitJs, /document\.body\.classList\.toggle\("is-dark-modal-open", isDarkModalOpen\)/);
     assert.doesNotMatch(appJs, /resolveMobileChromeColor/);
     assert.doesNotMatch(appJs, /#b9e4fa/);
     assert.doesNotMatch(appJs, /linear-gradient\(/);
@@ -1522,7 +1525,9 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
       css,
       /@media \(pointer: coarse\)\s*\{[\s\S]*?body\.is-login-screen\s*\{\s*--outer-bg:\s*var\(--brand-topbar-bg\);\s*\}/
     );
-    assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?background:\s*#145ea8;[\s\S]*?env\(safe-area-inset-top/);
+    assert.match(css, /\.site-brand-bar\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?top:\s*0;[\s\S]*?background:\s*#145ea8;[\s\S]*?env\(safe-area-inset-top/);
+    assert.match(css, /\.site-bottom-chrome-bar\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?bottom:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom[\s\S]*?background-color:\s*var\(--bottom-chrome-bg\);[\s\S]*?pointer-events:\s*none;/);
+    assert.match(css, /\.mobile-shell\s*\{[\s\S]*?padding-top:\s*var\(--brand-bar-height\);/);
     assert.match(homeCss, /\.home-os-main\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-top-bg\)/);
     assert.match(css, /\.home-os-dock\s*\{[\s\S]*?background-color:\s*var\(--home-chrome-bottom-bg\)/);
     assert.match(css, /html\s*\{[\s\S]*?touch-action:\s*manipulation;/);

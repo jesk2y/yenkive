@@ -112,7 +112,7 @@ function navigateToPage(targetPath) {
   return true;
 }
 
-const ASSET_VERSION = "20261218-1";
+const ASSET_VERSION = "20261218-3";
 
 const PAGE_STYLESHEETS = {
   home: "/styles/home.css",

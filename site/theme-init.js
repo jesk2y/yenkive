@@ -1,11 +1,22 @@
 (function () {
   var MOBILE_CHROME_MEDIA_QUERY = "(pointer: coarse)";
+  var DARK_MODAL_IDS = [
+    "photo-lightbox",
+    "clip-modal",
+    "story-modal",
+    "reels-modal",
+    "sc-lyrics-modal",
+  ];
   var COLORS = {
     brandTopBar: "#145ea8",
+    homeBottom: "#e5f6fe",
     lightBottom: "#ffffff",
     darkBottom: "#0f0f12",
+    modalBlack: "#000000",
     desktopOuter: "#000000",
   };
+  var lastOptions = null;
+  var modalObserverBound = false;
 
   function isTouchMobileDevice() {
     return Boolean(
@@ -15,22 +26,55 @@
     );
   }
 
+  function hasOpenDarkModal() {
+    for (var i = 0; i < DARK_MODAL_IDS.length; i += 1) {
+      var el = document.getElementById(DARK_MODAL_IDS[i]);
+      if (el && !el.hidden) return true;
+    }
+    return false;
+  }
+
+  function setThemeColorMeta(color) {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta && document.head) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      document.head.appendChild(meta);
+    }
+    if (meta && meta.getAttribute("content") !== color) {
+      meta.setAttribute("content", color);
+    }
+  }
+
   function applyChromeTheme(opts) {
     var options = opts || {};
-    var isLoginPage = Boolean(options.isLoginPage);
-    var isLoginScreen = Boolean(options.isLoginScreen);
-    var isHomeScreen = Boolean(options.isHomeScreen);
-    var isDarkTab = Boolean(options.isDarkTab);
-    var isIgChannel = Boolean(options.isIgChannel);
+    lastOptions = {
+      isLoginPage: Boolean(options.isLoginPage),
+      isLoginScreen: Boolean(options.isLoginScreen),
+      isHomeScreen: Boolean(options.isHomeScreen),
+      isDarkTab: Boolean(options.isDarkTab),
+      isIgChannel: Boolean(options.isIgChannel),
+    };
+
+    var isLoginPage = lastOptions.isLoginPage;
+    var isLoginScreen = lastOptions.isLoginScreen;
+    var isHomeScreen = lastOptions.isHomeScreen;
+    var isDarkTab = lastOptions.isDarkTab;
+    var isIgChannel = lastOptions.isIgChannel;
     var isTouchDevice = isTouchMobileDevice();
+    var isDarkModalOpen = hasOpenDarkModal();
 
     var themeColor = COLORS.brandTopBar;
 
     var bottomBg = isLoginPage
-      ? COLORS.lightBottom
-      : isDarkTab || isIgChannel
-        ? COLORS.darkBottom
-        : COLORS.lightBottom;
+      ? isLoginScreen
+        ? COLORS.homeBottom
+        : COLORS.lightBottom
+      : isHomeScreen
+        ? COLORS.homeBottom
+        : isDarkTab || isIgChannel
+          ? COLORS.darkBottom
+          : COLORS.lightBottom;
 
     var outerBg = !isTouchDevice
       ? COLORS.desktopOuter
@@ -42,6 +86,10 @@
           ? themeColor
           : bottomBg;
 
+    var effectiveThemeColor = isDarkModalOpen ? COLORS.modalBlack : themeColor;
+    var effectiveBottomBg = isDarkModalOpen ? COLORS.modalBlack : bottomBg;
+    var effectiveOuterBg = isDarkModalOpen && isTouchDevice ? COLORS.modalBlack : outerBg;
+
     if (document.body) {
       if (isLoginPage) {
         document.body.classList.toggle("is-login-screen", isLoginScreen);
@@ -50,25 +98,48 @@
         document.body.classList.toggle("is-dark-theme", isDarkTab);
         document.body.classList.toggle("is-ig-channel", isIgChannel);
       }
+      document.body.classList.toggle("is-dark-modal-open", isDarkModalOpen);
     }
 
-    document.documentElement.style.setProperty("--outer-bg", outerBg);
-    document.documentElement.style.setProperty("--bottom-chrome-bg", bottomBg);
-    document.documentElement.style.backgroundColor = outerBg;
+    document.documentElement.style.setProperty("--outer-bg", effectiveOuterBg);
+    document.documentElement.style.setProperty("--bottom-chrome-bg", effectiveBottomBg);
+    document.documentElement.style.backgroundColor = effectiveOuterBg;
     document.documentElement.style.backgroundImage = "";
     if (document.body) {
-      document.body.style.backgroundColor = outerBg;
+      document.body.style.backgroundColor = effectiveOuterBg;
       document.body.style.backgroundImage = "";
     }
 
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta && document.head) {
-      meta = document.createElement("meta");
-      meta.setAttribute("name", "theme-color");
-      document.head.appendChild(meta);
+    var bottomBar = document.getElementById("site-bottom-chrome-bar");
+    if (bottomBar) {
+      bottomBar.style.backgroundColor = effectiveBottomBg;
     }
-    if (meta && meta.getAttribute("content") !== themeColor) {
-      meta.setAttribute("content", themeColor);
+
+    setThemeColorMeta(effectiveThemeColor);
+  }
+
+  function syncModalChrome() {
+    if (lastOptions) {
+      applyChromeTheme(lastOptions);
+    } else {
+      initFromCurrentPage();
+    }
+  }
+
+  function observeDarkModals() {
+    if (modalObserverBound || typeof MutationObserver !== "function") return;
+    var targets = [];
+    for (var i = 0; i < DARK_MODAL_IDS.length; i += 1) {
+      var el = document.getElementById(DARK_MODAL_IDS[i]);
+      if (el) targets.push(el);
+    }
+    if (targets.length === 0) return;
+    modalObserverBound = true;
+    var observer = new MutationObserver(function () {
+      syncModalChrome();
+    });
+    for (var j = 0; j < targets.length; j += 1) {
+      observer.observe(targets[j], { attributes: true, attributeFilter: ["hidden"] });
     }
   }
 
@@ -98,6 +169,7 @@
         isLoginPage: true,
         isLoginScreen: isLoginScreen,
       });
+      observeDarkModals();
       return;
     }
 
@@ -127,15 +199,22 @@
       isDarkTab: isDarkTab,
       isIgChannel: isIgChannel,
     });
+    observeDarkModals();
   }
 
   window.__yenkiveTheme = {
     MOBILE_CHROME_MEDIA_QUERY: MOBILE_CHROME_MEDIA_QUERY,
+    DARK_MODAL_IDS: DARK_MODAL_IDS,
     COLORS: COLORS,
     isTouchMobileDevice: isTouchMobileDevice,
+    hasOpenDarkModal: hasOpenDarkModal,
     applyChromeTheme: applyChromeTheme,
+    syncModalChrome: syncModalChrome,
     initFromCurrentPage: initFromCurrentPage,
   };
 
   initFromCurrentPage();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initFromCurrentPage, { once: true });
+  }
 })();
