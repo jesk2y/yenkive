@@ -1110,9 +1110,13 @@ body.is-ig-channel .mobile-shell::before {
   pointer-events: none;
 }
 
+body.is-ig-channel .mobile-shell {
+  padding-top: 0;
+}
+
 body.is-ig-channel .wa-header {
   position: absolute;
-  top: var(--brand-bar-height);
+  top: 0;
   left: 0;
   right: 0;
   z-index: 40;
@@ -1123,6 +1127,7 @@ body.is-ig-channel .wa-header {
 body.is-ig-channel .wa-appbar {
   background: transparent;
   border-bottom: none;
+  padding-top: calc(10px + var(--safe-area-top));
 }
 
 body.is-ig-channel .wa-appbar.has-center-title .wa-appbar-center,
@@ -1132,9 +1137,12 @@ body.is-ig-channel .wa-appbar-actions {
   display: none !important;
 }
 
-body.is-ig-channel #nav-back-btn,
-body.is-ig-channel .site-brand-bar {
+body.is-ig-channel #nav-back-btn {
   pointer-events: auto;
+}
+
+body.is-ig-channel .site-brand-bar {
+  display: none;
 }
 
 body.is-ig-channel .wa-main {

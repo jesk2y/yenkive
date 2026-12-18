@@ -2699,3 +2699,127 @@ body.is-dark-theme .year-chip.active {
   cursor: default;
 }
 
+.lightbox-loader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.lightbox-loader[hidden] {
+  display: none;
+}
+
+.lightbox-loader .ios-spinner span {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+/* Shared Overlay Modal (Secret Password, Upload Done, Lyrics Editor) */
+.secret-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: rgba(17, 17, 19, 0.5);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.secret-modal-backdrop[hidden] {
+  display: none;
+}
+
+.secret-modal-card {
+  width: 100%;
+  max-width: 310px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  padding: 22px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.secret-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.secret-modal-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+
+.secret-modal-lock svg {
+  width: 17px;
+  height: 17px;
+}
+
+.secret-modal-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.secret-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.secret-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.secret-modal-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  justify-content: center;
+}
+
+body.is-dark-theme .secret-modal-card {
+  background: #18181e;
+  border-color: #2c2c37;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+
+body.is-dark-theme .secret-modal-card .login-input {
+  background: #111116;
+  border-color: #32323f;
+  color: #f4f4f6;
+}
+
+body.is-dark-theme .secret-modal-card .login-input:focus {
+  border-color: #8a8a9e;
+  background: #14141a;
+}
+
+body.is-dark-theme .secret-modal-card .btn-primary {
+  background: #f4f4f6;
+  border-color: #f4f4f6;
+  color: #0f0f12;
+}
+
+body.is-dark-theme .secret-modal-card .btn-primary:hover {
+  background: #e2e2e8;
+  border-color: #e2e2e8;
+}
+

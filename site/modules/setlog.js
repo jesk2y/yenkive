@@ -456,10 +456,10 @@ export function renderChatLogView({
 
   containerEl.innerHTML = rowsHtml;
   onCountChange?.(Math.min(totalCount, stateRef.visibleCount));
+  scrollToBottom();
 
   if (!canDeferReveal) {
-    scrollToBottom();
-    return;
+    return Promise.resolve();
   }
 
   const mediaEls = Array.from(containerEl.querySelectorAll("img, video"));
@@ -498,25 +498,37 @@ export function renderChatLogView({
 
   const maxWaitPromise = new Promise((resolve) => setTimeout(resolve, 1400));
 
-  Promise.race([Promise.all(waitForMedia), maxWaitPromise]).then(() => {
-    if (cancelled || !isActiveView()) return;
-    scrollToBottom();
-    requestAnimationFrame(() => {
-      if (cancelled || !isActiveView()) return;
-      scrollToBottom();
-      containerEl.style.visibility = "";
-      if (!scrollListenerAttached) {
-        scrollListenerAttached = true;
-        scrollEl?.removeEventListener?.("scroll", handleScroll);
-        scrollEl?.addEventListener("scroll", handleScroll, { passive: true });
-      }
-    });
-  });
+  const readyPromise = Promise.race([Promise.all(waitForMedia), maxWaitPromise]).then(
+    () =>
+      new Promise((resolve) => {
+        if (cancelled || !isActiveView()) {
+          resolve();
+          return;
+        }
+        scrollToBottom();
+        requestAnimationFrame(() => {
+          if (cancelled || !isActiveView()) {
+            resolve();
+            return;
+          }
+          scrollToBottom();
+          containerEl.style.visibility = "";
+          if (!scrollListenerAttached) {
+            scrollListenerAttached = true;
+            scrollEl?.removeEventListener?.("scroll", handleScroll);
+            scrollEl?.addEventListener("scroll", handleScroll, { passive: true });
+          }
+          resolve();
+        });
+      })
+  );
 
   mediaEls.forEach((media) => {
     media.addEventListener("load", scrollToBottom, { once: true });
     media.addEventListener("loadedmetadata", scrollToBottom, { once: true });
   });
+
+  return readyPromise;
 }
 
 export function renderSetlogView(ctx, { append = false } = {}) {
@@ -527,7 +539,7 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     els.grid.className = "setlog-view";
   }
 
-  renderChatLogView({
+  return renderChatLogView({
     containerEl: els.grid,
     scrollEl: els.waMain,
     getGroups: () => getSetlogGroups(ctx.getItemsForChannel("setlog")),

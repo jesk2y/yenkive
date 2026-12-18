@@ -502,10 +502,13 @@ export function createPageLoaderController({
     fontSpecs = [],
     forceInstantCheck = true,
     skipMediaWait = false,
+    readyPromise = null,
   } = {}) => {
     if (!overlayEl) return Promise.resolve({ skipped: true, timedOut: false });
 
-    if (skipMediaWait) {
+    const hasReadyPromise = Boolean(readyPromise && typeof readyPromise.then === "function");
+
+    if (skipMediaWait && !hasReadyPromise) {
       if (isVisible && !overlayEl.hidden) {
         const currentToken = ++token;
         fadeOut(currentToken);
@@ -519,6 +522,7 @@ export function createPageLoaderController({
     const viewportEl = getViewportEl?.();
 
     if (
+      !hasReadyPromise &&
       forceInstantCheck &&
       arePageAssetsImmediatelyReady(containerEl, { viewportEl, bgUrls })
     ) {
@@ -533,12 +537,22 @@ export function createPageLoaderController({
 
     show();
     const myToken = token;
-    return waitForPageAssetsReady(containerEl, {
-      viewportEl,
-      bgUrls,
-      fontSpecs,
-      timeoutMs,
-    }).then((result) => {
+    const assetsWait = skipMediaWait
+      ? Promise.resolve({ timedOut: false })
+      : waitForPageAssetsReady(containerEl, {
+          viewportEl,
+          bgUrls,
+          fontSpecs,
+          timeoutMs,
+        });
+    const extraWait = hasReadyPromise
+      ? Promise.race([
+          Promise.resolve(readyPromise).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+        ])
+      : Promise.resolve();
+
+    return Promise.all([assetsWait, extraWait]).then(([result]) => {
       if (myToken === token) {
         fadeOut(myToken);
       }

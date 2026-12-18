@@ -100,7 +100,7 @@
       document.documentElement.style.removeProperty("--safe-area-top");
     }
 
-    var themeColor = COLORS.brandTopBar;
+    var themeColor = isIgChannel ? COLORS.darkBottom : COLORS.brandTopBar;
 
     var bottomBg = isLoginPage
       ? isLoginScreen
