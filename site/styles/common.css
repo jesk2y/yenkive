@@ -7,7 +7,8 @@
   --light-chrome-bg: #ffffff;
   --dark-chrome-bg: #0f0f12;
   --bottom-chrome-bg: #ffffff;
-  --brand-bar-height: calc(29px + env(safe-area-inset-top, 0px));
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --brand-bar-height: calc(29px + var(--safe-area-top));
   --shell-width: 440px;
 
   /* Monochrome theme palette (with soft light gray topbar) */
@@ -141,6 +142,10 @@ body.is-login-screen {
   }
 }
 
+html.is-inapp-browser {
+  --safe-area-top: 0px;
+}
+
 input,
 textarea,
 select {
@@ -221,7 +226,7 @@ img {
   background-color: #145ea8;
   background: #145ea8;
   color: #ffffff;
-  padding: calc(5px + env(safe-area-inset-top, 0px)) 14px 5px;
+  padding: calc(5px + var(--safe-area-top)) 14px 5px;
   min-height: var(--brand-bar-height);
   height: var(--brand-bar-height);
   display: flex;
@@ -2474,8 +2479,8 @@ body.is-ig-channel .page-loading-overlay .ios-spinner span {
    iOS 26 Liquid Glass App Page Layout (img.png Style)
    ========================================================= */
 .wa-appbar {
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 10px;
-  min-height: calc(62px + env(safe-area-inset-top, 0px));
+  padding: calc(12px + var(--safe-area-top)) 16px 10px;
+  min-height: calc(62px + var(--safe-area-top));
   border-bottom: none;
   background: var(--bg);
 }
@@ -2631,7 +2636,7 @@ body.is-dark-theme .year-chip.active {
 
 .lightbox-back-btn {
   position: absolute;
-  top: calc(14px + env(safe-area-inset-top, 0px));
+  top: calc(14px + var(--safe-area-top));
   left: 16px;
   z-index: 20;
   width: 40px;

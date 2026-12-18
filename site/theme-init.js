@@ -26,6 +26,34 @@
     );
   }
 
+  function isStandaloneMode() {
+    if (typeof window === "undefined") return false;
+    if (window.navigator && window.navigator.standalone === true) return true;
+    return Boolean(
+      typeof window.matchMedia === "function" &&
+        window.matchMedia("(display-mode: standalone)").matches
+    );
+  }
+
+  function isInAppBrowser() {
+    if (typeof navigator === "undefined" || isStandaloneMode()) return false;
+    var ua = navigator.userAgent || "";
+    if (!ua) return false;
+    if (
+      /\b(Twitter|TwitterAndroid|Instagram|Barcelona|FBAN|FBAV|FB_IAB|KAKAOTALK|NAVER|DaumApps|MicroMessenger|Snapchat|BytedanceWebview|TikTok)\b/i.test(
+        ua
+      ) ||
+      /Line\//i.test(ua) ||
+      /;\s*wv\)/i.test(ua)
+    ) {
+      return true;
+    }
+    if (/(iPhone|iPad|iPod)/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua)) {
+      return true;
+    }
+    return false;
+  }
+
   function hasOpenDarkModal() {
     for (var i = 0; i < DARK_MODAL_IDS.length; i += 1) {
       var el = document.getElementById(DARK_MODAL_IDS[i]);
@@ -63,6 +91,14 @@
     var isIgChannel = lastOptions.isIgChannel;
     var isTouchDevice = isTouchMobileDevice();
     var isDarkModalOpen = hasOpenDarkModal();
+    var inAppBrowser = isInAppBrowser();
+
+    document.documentElement.classList.toggle("is-inapp-browser", inAppBrowser);
+    if (inAppBrowser) {
+      document.documentElement.style.setProperty("--safe-area-top", "0px");
+    } else {
+      document.documentElement.style.removeProperty("--safe-area-top");
+    }
 
     var themeColor = COLORS.brandTopBar;
 
