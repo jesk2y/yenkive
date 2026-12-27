@@ -1,6 +1,7 @@
 import {
   escapeHtml,
   formatDate,
+  getNormalizedQueryDate,
   isSafeHttpUrl,
   normalizePostDateSlug,
   resolveCoverImage,
@@ -605,11 +606,6 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     els.grid.className = "setlog-view";
   }
 
-  const targetDateKey =
-    typeof window !== "undefined"
-      ? normalizePostDateSlug(new URLSearchParams(window.location.search || "").get("date") || "")
-      : "";
-
   return renderChatLogView({
     containerEl: els.grid,
     scrollEl: els.waMain,
@@ -627,7 +623,7 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     pageSize: PAGE_SIZE,
     stateRef: state,
     append,
-    targetDateKey,
+    targetDateKey: getNormalizedQueryDate("date"),
   });
 }
 

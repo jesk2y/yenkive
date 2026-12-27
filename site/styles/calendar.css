@@ -61,10 +61,26 @@ body.is-calendar-screen .wa-main.calendar-wa-main {
 .cal-topbar-title {
   margin: 0;
   text-align: center;
+  display: flex;
+  justify-content: center;
+}
+
+.cal-topbar-title-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 8px;
   color: #ff3b30;
+  font-family: inherit;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.cal-topbar-title-btn:hover {
+  opacity: 0.72;
 }
 
 .cal-topbar-spacer {
@@ -393,16 +409,6 @@ body.is-calendar-screen .wa-main.calendar-wa-main {
 .cal-post-chevron svg {
   width: 16px;
   height: 16px;
-}
-
-.cal-empty-day {
-  padding: 28px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px dashed #d1d1d6;
-  text-align: center;
-  color: #8e8e93;
-  font-size: 13.5px;
 }
 
 /* Month & Year Picker Modal (picture2.png layout + light iOS tone) */

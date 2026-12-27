@@ -9,6 +9,7 @@ import {
   formatDate,
   getMenuIconSvg,
   getNaruClient,
+  getQueryParam,
   getYouTubeEmbedUrl,
   initInteractionGuards,
   isDirectVideoFile,
@@ -2500,12 +2501,11 @@ function bindEvents() {
 }
 
 async function openItemFromQuery() {
-  const params = new URLSearchParams(window.location.search || "");
-  const storyDate = String(params.get("storyDate") || "").trim();
+  const storyDate = getQueryParam("storyDate");
   if (storyDate && state.activeTab === "sns" && state.selectedSnsPlatform === "instagram") {
     loadedModules.instagram?.openStoryHighlightByDate?.(ctx, storyDate);
   }
-  const targetId = String(params.get("item") || "").trim();
+  const targetId = getQueryParam("item");
   if (!targetId) return;
   let found = getAllKnownVideoById(targetId);
   if (!found && state.naru) {

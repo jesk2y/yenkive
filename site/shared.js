@@ -699,6 +699,25 @@ export function normalizePostDateSlug(dateStr) {
 }
 
 /**
+ * 현재 URL의 쿼리 파라미터 값을 안전하게 읽어옵니다.
+ */
+export function getQueryParam(name, search = typeof window !== "undefined" ? window.location?.search : "") {
+  if (!name || !search) return "";
+  try {
+    return String(new URLSearchParams(search).get(name) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 현재 URL의 날짜 쿼리 파라미터를 YYYY-MM-DD 형식으로 정규화해 반환합니다.
+ */
+export function getNormalizedQueryDate(name = "date", search = typeof window !== "undefined" ? window.location?.search : "") {
+  return normalizePostDateSlug(getQueryParam(name, search));
+}
+
+/**
  * 게시물 배열에 설정 날짜 기반 URL 슬러그(slug)를 부여합니다.
  * - 하루에 1개면 YYYY-MM-DD
  * - 같은 날짜에 2개 이상이면 등록순으로 YYYY-MM-DD-1, YYYY-MM-DD-2, ...

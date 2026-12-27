@@ -362,22 +362,46 @@ body.is-dark-modal-open .site-bottom-chrome-bar {
   font-weight: 500;
 }
 
-.ig-carousel-nav {
+.ig-carousel-nav,
+.stage-nav {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.86);
-  color: #111111;
-  font-size: 1.1rem;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 1.25rem;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.15s ease;
+}
+
+.ig-carousel-nav:hover,
+.stage-nav:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.ig-carousel-nav:focus:not(:focus-visible),
+.ig-carousel-nav:active,
+.stage-nav:focus:not(:focus-visible),
+.stage-nav:active {
+  outline: none;
+  box-shadow: none;
+}
+
+.ig-carousel-nav:focus-visible,
+.stage-nav:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
 }
 
 .ig-carousel-nav.prev {
@@ -2014,23 +2038,6 @@ body.is-dark-modal-open .site-bottom-chrome-bar {
   height: 100%;
   border: 0;
   display: block;
-}
-
-.stage-nav {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(17, 27, 33, 0.65);
-  color: #ffffff;
-  font-size: 1.2rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .stage-nav.prev {

@@ -6,6 +6,7 @@ import {
   findPostByRouteParam,
   formatDate,
   formatMusicLabel,
+  getNormalizedQueryDate,
   getYouTubeThumbnail,
   isSafeHttpUrl,
   isYouTubeShortsUrl,
@@ -915,10 +916,6 @@ export function renderInstagramView(ctx, { append = false } = {}) {
       if (!append) {
         els.grid.className = "setlog-view ig-channel-log";
       }
-      const targetDateKey =
-        typeof window !== "undefined"
-          ? normalizePostDateSlug(new URLSearchParams(window.location.search || "").get("date") || "")
-          : "";
       renderChatLogView({
         containerEl: els.grid,
         scrollEl: els.waMain,
@@ -935,7 +932,7 @@ export function renderInstagramView(ctx, { append = false } = {}) {
         pageSize: PAGE_SIZE,
         stateRef: state,
         append,
-        targetDateKey,
+        targetDateKey: getNormalizedQueryDate("date"),
       });
     };
 
@@ -1719,8 +1716,21 @@ export function openReelViewer(ctx, reel) {
 
   if (els.reelsAccount) els.reelsAccount.textContent = reel.account || "yena";
   if (els.reelsCaption) {
-    els.reelsCaption.textContent = reel.caption || "";
-    els.reelsCaption.hidden = !reel.caption;
+    const caption = String(reel.caption || "").trim();
+    const dateText = normalizePostDateSlug(reel.rawDate || reel.date || "");
+    if (caption && dateText) {
+      els.reelsCaption.innerHTML = `<span class="reels-caption-text">${escapeHtml(caption)}</span><span class="reels-caption-date">${escapeHtml(dateText)}</span>`;
+      els.reelsCaption.hidden = false;
+    } else if (caption) {
+      els.reelsCaption.innerHTML = `<span class="reels-caption-text">${escapeHtml(caption)}</span>`;
+      els.reelsCaption.hidden = false;
+    } else if (dateText) {
+      els.reelsCaption.innerHTML = `<span class="reels-caption-date">${escapeHtml(dateText)}</span>`;
+      els.reelsCaption.hidden = false;
+    } else {
+      els.reelsCaption.innerHTML = "";
+      els.reelsCaption.hidden = true;
+    }
   }
   if (els.reelsMusic) {
     if (reel.musicLabel) {

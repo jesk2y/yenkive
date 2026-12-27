@@ -73,6 +73,7 @@ const els = {
   pageTitle: document.getElementById("admin-page-title"),
   adminBackBtn: document.getElementById("admin-back-btn"),
   workspace: document.getElementById("admin-workspace"),
+  pageLoadingOverlay: document.getElementById("page-loading-overlay"),
   banner: document.getElementById("admin-banner"),
   logoutBtn: document.getElementById("logout-btn"),
   hubView: document.getElementById("admin-hub-view"),
@@ -385,7 +386,46 @@ function renderManageChannelTabs() {
     .join("");
 }
 
+let adminLoaderToken = 0;
+let adminLoaderTimer = null;
+
+function showAdminPageLoader() {
+  adminLoaderToken += 1;
+  if (adminLoaderTimer) {
+    clearTimeout(adminLoaderTimer);
+    adminLoaderTimer = null;
+  }
+  const overlay = els.pageLoadingOverlay;
+  if (!overlay) return adminLoaderToken;
+  overlay.hidden = false;
+  overlay.classList.remove("is-hidden");
+  return adminLoaderToken;
+}
+
+function hideAdminPageLoader(token, delayMs = 180) {
+  const overlay = els.pageLoadingOverlay;
+  if (!overlay) return;
+  const finish = () => {
+    if (token !== adminLoaderToken) return;
+    overlay.classList.add("is-hidden");
+    setTimeout(() => {
+      if (token === adminLoaderToken) {
+        overlay.hidden = true;
+      }
+    }, 240);
+  };
+  if (delayMs > 0) {
+    adminLoaderTimer = setTimeout(() => {
+      adminLoaderTimer = null;
+      finish();
+    }, delayMs);
+  } else {
+    finish();
+  }
+}
+
 function setAdminMode(mode, { recordHistory = true } = {}) {
+  const loaderToken = showAdminPageLoader();
   state.adminMode = mode;
   els.hubView.hidden = mode !== "hub";
   els.writeView.hidden = mode !== "write";
@@ -418,6 +458,7 @@ function setAdminMode(mode, { recordHistory = true } = {}) {
   }
 
   scrollAdminToTop();
+  hideAdminPageLoader(loaderToken, 180);
 }
 
 function renderMenuManager() {
@@ -1268,6 +1309,7 @@ function bindEvents() {
 }
 
 async function init() {
+  const initLoaderToken = showAdminPageLoader();
   initInteractionGuards();
   adminNav.captureReturnUrl();
   document.title = "yenkive";
@@ -1279,26 +1321,30 @@ async function init() {
   syncFormForChannel(adminCtx);
   bindEvents();
 
-  state.naru = await getNaruClient();
-  if (state.naru) {
-    try {
-      state.admin = await state.naru.auth.session();
-    } catch (err) {
-      console.warn("세션 조회 실패:", err);
-      state.admin = null;
+  try {
+    state.naru = await getNaruClient();
+    if (state.naru) {
+      try {
+        state.admin = await state.naru.auth.session();
+      } catch (err) {
+        console.warn("세션 조회 실패:", err);
+        state.admin = null;
+      }
     }
-  }
 
-  if (state.naru) {
-    state.menus = await loadSiteMenus(state.naru, { force: true });
-  }
-  renderAdminTabbar();
-  renderChannelPicker();
-  syncSelectOptionsFromMenus();
+    if (state.naru) {
+      state.menus = await loadSiteMenus(state.naru, { force: true });
+    }
+    renderAdminTabbar();
+    renderChannelPicker();
+    syncSelectOptionsFromMenus();
 
-  updateAuthUI();
-  if (state.admin) {
-    await enterAdminWorkspace();
+    updateAuthUI();
+    if (state.admin) {
+      await enterAdminWorkspace();
+    }
+  } finally {
+    hideAdminPageLoader(initLoaderToken, 180);
   }
 }
 
