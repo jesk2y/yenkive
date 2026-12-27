@@ -3571,4 +3571,124 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.match(channelFormsJs, /audio\.preload\s*=\s*"metadata"/);
     assert.match(channelFormsJs, /removeAttribute\("src"\)/);
   });
+
+  it("renders Instagram story feed view grouped by month in descending order, focuses active story, and returns to full story viewer", async () => {
+    const fs = await import("node:fs");
+    const {
+      buildStoryFeedSections,
+      renderStoryFeedView,
+      closeStoryFeedView,
+    } = await importProjectModule("site/modules/instagram.js");
+
+    for (const igPage of [
+      "site/instagram/index.html",
+      "site/instagram/channel/index.html",
+      "site/instagram/reels/index.html",
+    ]) {
+      const html = fs.readFileSync(igPage, "utf8");
+      const gridIdx = html.indexOf('id="story-grid-btn"');
+      const closeIdx = html.indexOf('id="story-close"');
+      assert.ok(gridIdx !== -1 && closeIdx !== -1 && gridIdx < closeIdx, `${igPage} must render story-grid-btn before story-close`);
+      assert.match(html, /id="story-feed-view"/);
+    }
+
+    const stories = [
+      { type: "image", date: "2025.10.02", rawDate: "2025-10-02", image: "https://example.com/1.jpg", timestampMs: 1000 },
+      { type: "image", date: "2025.10.15", rawDate: "2025-10-15", image: "https://example.com/2.jpg", timestampMs: 2000 },
+      { type: "video", date: "2026.05.20", rawDate: "2026-05-20", poster: "https://example.com/3.jpg", videoUrl: "https://example.com/3.mp4", timestampMs: 3000 },
+    ];
+
+    const sections = buildStoryFeedSections(stories);
+    assert.deepEqual(
+      sections.map((s) => s.label),
+      ["May 2026", "October 2025"]
+    );
+    assert.deepEqual(
+      sections[1].items.map((item) => item.origIdx),
+      [1, 0],
+      "stories within a month should be sorted newest first"
+    );
+
+    let scrolledIdx = null;
+    const shellClasses = new Set();
+    const gridBtnClasses = new Set();
+    const gridBtnAttrs = {};
+    const storyFeedView = {
+      hidden: true,
+      innerHTML: "",
+      querySelector(sel) {
+        const m = sel.match(/data-story-feed-idx="(\d+)"/);
+        if (!m) return null;
+        return {
+          scrollIntoView() {
+            scrolledIdx = Number(m[1]);
+          },
+        };
+      },
+    };
+
+    const ctx = {
+      state: {
+        storyHighlight: { id: "2026", label: "2026", cover: "https://example.com/c.jpg", stories },
+        storyIndex: 1,
+        storyFeedOpen: false,
+      },
+      els: {
+        storyModal: { hidden: false },
+        storyShell: {
+          classList: {
+            toggle(cls, force) {
+              if (force) shellClasses.add(cls);
+              else shellClasses.delete(cls);
+            },
+          },
+        },
+        storyGridBtn: {
+          classList: {
+            toggle(cls, force) {
+              if (force) gridBtnClasses.add(cls);
+              else gridBtnClasses.delete(cls);
+            },
+          },
+          setAttribute(k, v) {
+            gridBtnAttrs[k] = v;
+          },
+        },
+        storyFeedView,
+        storyBars: { dataset: {}, classList: { toggle() {} }, querySelectorAll: () => [], innerHTML: "" },
+        storyAvatar: { src: "" },
+        storyTitle: { textContent: "" },
+        storyDate: { textContent: "" },
+        storyMusic: { hidden: true, innerHTML: "" },
+        storyCaption: { hidden: true, textContent: "" },
+        storyPrev: { hidden: false },
+        storyNext: { hidden: false },
+        storyImg: { hidden: false, style: {}, src: "", getAttribute: () => "", removeAttribute() {} },
+        storyVideo: { hidden: true, style: {}, play() { return Promise.resolve(); }, pause() {}, removeAttribute() {}, load() {} },
+        storyMuteBtn: { hidden: true, innerHTML: "", setAttribute() {} },
+        storyLoader: { hidden: true },
+        storyStage: { classList: { toggle() {} } },
+      },
+      syncVideoWakeLock: () => {},
+    };
+
+    renderStoryFeedView(ctx);
+    assert.equal(ctx.state.storyFeedOpen, true);
+    assert.equal(storyFeedView.hidden, false);
+    assert.ok(shellClasses.has("is-story-feed-mode"));
+    assert.ok(gridBtnClasses.has("is-active"));
+    assert.equal(gridBtnAttrs["aria-pressed"], "true");
+    assert.match(storyFeedView.innerHTML, /May 2026/);
+    assert.match(storyFeedView.innerHTML, /October 2025/);
+    assert.match(storyFeedView.innerHTML, /class="story-feed-card is-current-story" data-story-feed-idx="1"/);
+    assert.match(storyFeedView.innerHTML, /story-feed-video-badge/);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(scrolledIdx, 1);
+
+    closeStoryFeedView(ctx, { targetIndex: 2 });
+    assert.equal(ctx.state.storyFeedOpen, false);
+    assert.equal(ctx.state.storyIndex, 2);
+    assert.equal(storyFeedView.hidden, true);
+    assert.ok(!shellClasses.has("is-story-feed-mode"));
+  });
 });

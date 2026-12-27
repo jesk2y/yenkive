@@ -449,6 +449,30 @@ body.is-dark-modal-open .site-bottom-chrome-bar {
   justify-content: center;
 }
 
+.setlog-pink-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f038d5;
+  color: #3a0b33;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.setlog-pink-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.setlog-pink-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 
 .setlog-bubble {
   background: #f2f3f5;

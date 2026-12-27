@@ -21,11 +21,13 @@ import {
   handleChatLogInteraction,
   renderChatLogView,
 } from "./setlog.js";
+import { markAssetUrlLoaded } from "./page-loader.js";
 
 const MUSIC_NOTE_SVG = `<svg class="ig-music-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
 const CHANNEL_BROADCAST_SVG = `<svg class="ig-channel-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><circle cx="12" cy="11.5" r="2.2" fill="currentColor" stroke="none"/></svg>`;
 const VOLUME_ON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
 const VOLUME_OFF_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+const PLAY_TRIANGLE_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
 
 const STORY_PHOTO_DURATION_MS = 5000;
 const STORY_HOLD_PAUSE_DELAY_MS = 180;
@@ -63,6 +65,7 @@ export function ensureChannelBgLoaded() {
       const img = new Image();
       const finish = () => {
         igChannelBgReady = true;
+        markAssetUrlLoaded(IG_CHANNEL_BG_URL);
         if (typeof requestAnimationFrame === "function") {
           requestAnimationFrame(() => requestAnimationFrame(resolve));
         } else {
@@ -300,6 +303,7 @@ export function getInstagramHighlights(items, { nowMs = Date.now() } = {}) {
         slidesToAdd.push({
           type: m.type,
           date: formatDate(d.date),
+          rawDate: d.date || "",
           image: m.type === "image" ? m.url : m.thumbUrl || resolveCoverImage(d),
           videoUrl: m.type === "video" ? m.url : "",
           poster: m.thumbUrl || resolveCoverImage(d),
@@ -314,6 +318,7 @@ export function getInstagramHighlights(items, { nowMs = Date.now() } = {}) {
         slidesToAdd.push({
           type: d.videoUrl ? "video" : "image",
           date: formatDate(d.date),
+          rawDate: d.date || "",
           image,
           videoUrl: d.videoUrl || "",
           poster: image,
@@ -954,6 +959,10 @@ export function renderInstagramView(ctx, { append = false } = {}) {
   const activeSubTab =
     state.igSubTab === "reels" || state.selectedIgReelId ? "reels" : "feed";
 
+  if (!append && !igChannelBgReady && typeof Image !== "undefined") {
+    ensureChannelBgLoaded();
+  }
+
   detachChatLogScroll();
 
   // 2) 릴스(Reels) 탭
@@ -1528,6 +1537,169 @@ export function findStoryHighlightByDate(highlights, dateKey) {
   return null;
 }
 
+const STORY_MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+function parseStoryYearMonth(story) {
+  const src = String(story?.rawDate || story?.date || "").trim();
+  const match = src.match(/^(\d{4})[-./](\d{1,2})/);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (year >= 1900 && month >= 1 && month <= 12) {
+      return {
+        key: year * 100 + month,
+        label: `${STORY_MONTH_NAMES[month - 1]} ${year}`,
+      };
+    }
+  }
+  const ts = Number(story?.timestampMs);
+  if (Number.isFinite(ts) && ts > 0) {
+    const d = new Date(ts);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    return {
+      key: year * 100 + month,
+      label: `${STORY_MONTH_NAMES[month - 1]} ${year}`,
+    };
+  }
+  return { key: 0, label: "Other" };
+}
+
+export function buildStoryFeedSections(stories) {
+  if (!Array.isArray(stories) || stories.length === 0) return [];
+  const sectionMap = new Map();
+
+  stories.forEach((story, origIdx) => {
+    const { key, label } = parseStoryYearMonth(story);
+    if (!sectionMap.has(key)) {
+      sectionMap.set(key, { key, label, items: [] });
+    }
+    sectionMap.get(key).items.push({ story, origIdx });
+  });
+
+  const sections = Array.from(sectionMap.values()).sort((a, b) => b.key - a.key);
+  for (const section of sections) {
+    section.items.sort((a, b) => {
+      const da = String(a.story?.rawDate || a.story?.date || "").replaceAll(".", "-");
+      const db = String(b.story?.rawDate || b.story?.date || "").replaceAll(".", "-");
+      if (da !== db) return db.localeCompare(da);
+      const ta = Number(a.story?.timestampMs) || 0;
+      const tb = Number(b.story?.timestampMs) || 0;
+      if (ta !== tb) return tb - ta;
+      return b.origIdx - a.origIdx;
+    });
+  }
+
+  return sections;
+}
+
+function setStoryFeedModeUi(els, active) {
+  const shell = els?.storyShell || els?.storyModal?.querySelector?.(".story-shell");
+  shell?.classList?.toggle("is-story-feed-mode", Boolean(active));
+  if (els?.storyGridBtn) {
+    els.storyGridBtn.classList?.toggle("is-active", Boolean(active));
+    els.storyGridBtn.setAttribute?.("aria-pressed", active ? "true" : "false");
+    els.storyGridBtn.setAttribute?.(
+      "aria-label",
+      active ? "스토리 뷰어로 돌아가기" : "스토리 피드 보기"
+    );
+  }
+  if (els?.storyFeedView) {
+    els.storyFeedView.hidden = !active;
+    if (!active) {
+      els.storyFeedView.innerHTML = "";
+    }
+  }
+}
+
+export function renderStoryFeedView(ctx) {
+  const { state, els } = ctx;
+  const h = state.storyHighlight;
+  if (!h || !h.stories?.length || !els?.storyFeedView) return;
+
+  stopStoryTimers(els);
+  if (els.storyVideo) {
+    els.storyVideo.hidden = true;
+    els.storyVideo.removeAttribute("src");
+    els.storyVideo.load();
+  }
+
+  state.storyFeedOpen = true;
+  setStoryFeedModeUi(els, true);
+
+  const currentIdx = Math.max(0, Math.min(state.storyIndex || 0, h.stories.length - 1));
+  const sections = buildStoryFeedSections(h.stories);
+
+  els.storyFeedView.innerHTML = sections
+    .map((section) => {
+      const cardsHtml = section.items
+        .map(({ story, origIdx }) => {
+          const isCurrent = origIdx === currentIdx;
+          const isVideo = story.type === "video" && Boolean(story.videoUrl);
+          const thumbUrl = story.poster || story.image || "";
+          const mediaHtml = thumbUrl
+            ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(story.caption || h.label)}" loading="lazy" decoding="async" />`
+            : `<video src="${escapeHtml(story.videoUrl)}#t=0.1" muted playsinline preload="metadata"></video>`;
+          const videoBadge = isVideo
+            ? `<span class="story-feed-video-badge" aria-hidden="true">${PLAY_TRIANGLE_SVG}</span>`
+            : "";
+          return `
+            <button type="button" class="story-feed-card${isCurrent ? " is-current-story" : ""}" data-story-feed-idx="${origIdx}" aria-label="${escapeHtml(story.date || h.label)} 스토리 보기">
+              ${mediaHtml}
+              ${videoBadge}
+            </button>
+          `;
+        })
+        .join("");
+
+      return `
+        <section class="story-feed-section" aria-label="${escapeHtml(section.label)}">
+          <h3 class="story-feed-month">${escapeHtml(section.label)}</h3>
+          <div class="story-feed-grid">
+            ${cardsHtml}
+          </div>
+        </section>
+      `;
+    })
+    .join("");
+
+  const focusCard = () => {
+    const activeCard = els.storyFeedView?.querySelector?.(
+      `[data-story-feed-idx="${currentIdx}"]`
+    );
+    activeCard?.scrollIntoView?.({ block: "center", behavior: "auto" });
+  };
+
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(focusCard);
+  } else {
+    focusCard();
+  }
+}
+
+export function closeStoryFeedView(ctx, { targetIndex } = {}) {
+  const { state, els } = ctx;
+  state.storyFeedOpen = false;
+  setStoryFeedModeUi(els, false);
+  if (Number.isInteger(targetIndex)) {
+    state.storyIndex = targetIndex;
+  }
+  renderStory(ctx);
+}
+
 export function openStoryHighlight(ctx, highlightId) {
   const h = getInstagramHighlights(ctx.getItemsForChannel("instagram")).find(
     (item) => item.id === highlightId
@@ -1535,6 +1707,8 @@ export function openStoryHighlight(ctx, highlightId) {
   if (!h) return;
   ctx.state.storyHighlight = h;
   ctx.state.storyIndex = 0;
+  ctx.state.storyFeedOpen = false;
+  setStoryFeedModeUi(ctx.els, false);
   ctx.els.storyModal.hidden = false;
   renderStory(ctx);
 }
@@ -1547,6 +1721,8 @@ export function openStoryHighlightByDate(ctx, dateKey) {
   if (!matched) return false;
   ctx.state.storyHighlight = matched.highlight;
   ctx.state.storyIndex = matched.index;
+  ctx.state.storyFeedOpen = false;
+  setStoryFeedModeUi(ctx.els, false);
   ctx.els.storyModal.hidden = false;
   renderStory(ctx);
   return true;
@@ -1555,6 +1731,8 @@ export function openStoryHighlightByDate(ctx, dateKey) {
 export function closeStoryHighlight(ctx) {
   stopStoryTimers(ctx.els);
   clearStoryPreloadCache();
+  ctx.state.storyFeedOpen = false;
+  setStoryFeedModeUi(ctx.els, false);
   ctx.els.storyModal.hidden = true;
   ctx.els.storyImg.src = "";
   if (ctx.els.storyVideo) {
@@ -1790,7 +1968,7 @@ export function handleInstagramInteraction(ctx, target) {
     openModal,
   } = ctx;
 
-  // 0) 스토리 아래 🦋 채널 버튼 클릭 -> 배경 사진이 완전히 자리잡은 뒤 채팅 화면 렌더링
+  // 0) 스토리 아래 🦋 채널 버튼 클릭 -> 즉시 채널 뷰 및 로더를 동기 마운트해 검은 빈 화면 깜빡임 방지
   const openChannelBtn = target.closest("[data-ig-open-channel]");
   if (openChannelBtn) {
     detachChatLogScroll();
@@ -1800,14 +1978,7 @@ export function handleInstagramInteraction(ctx, target) {
     updateAppBar();
     syncUrlPath("push");
     scrollMainToTop("instant");
-    ctx.els.grid.className = "setlog-view ig-channel-log";
-    ctx.els.grid.innerHTML = "";
-    ctx.els.emptyState.hidden = true;
-    ensureChannelBgLoaded().then(() => {
-      if (state.igChannelOpen && !state.selectedIgPostId && !state.selectedIgReelId) {
-        renderGrid();
-      }
-    });
+    renderGrid();
     return true;
   }
 
@@ -1909,6 +2080,22 @@ export function handleInstagramInteraction(ctx, target) {
 export function bindInstagramEvents(ctx) {
   const { els } = ctx;
   els.storyClose?.addEventListener("click", () => closeStoryHighlight(ctx));
+  els.storyGridBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (ctx.state.storyFeedOpen) {
+      closeStoryFeedView(ctx);
+    } else {
+      renderStoryFeedView(ctx);
+    }
+  });
+  els.storyFeedView?.addEventListener("click", (e) => {
+    const card = e.target?.closest?.("[data-story-feed-idx]");
+    if (!card) return;
+    const idx = Number(card.dataset.storyFeedIdx);
+    if (Number.isInteger(idx)) {
+      closeStoryFeedView(ctx, { targetIndex: idx });
+    }
+  });
   els.storyModal?.addEventListener("click", (e) => {
     if (e.target === els.storyModal) closeStoryHighlight(ctx);
   });

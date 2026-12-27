@@ -247,6 +247,7 @@ const state = {
   lightboxRenderToken: 0,
   storyHighlight: null,
   storyIndex: 0,
+  storyFeedOpen: false,
   clipLimitSec: 2,
   navTimer: null,
   navProgressTimer: null,
@@ -293,14 +294,17 @@ const els = {
   lightboxPrev: document.getElementById("lightbox-prev"),
   lightboxNext: document.getElementById("lightbox-next"),
   storyModal: document.getElementById("story-modal"),
+  storyShell: document.querySelector("#story-modal .story-shell"),
   storyBars: document.getElementById("story-bars"),
   storyAvatar: document.getElementById("story-avatar"),
   storyTitle: document.getElementById("story-title"),
   storyDate: document.getElementById("story-date"),
   storyMusic: document.getElementById("story-music"),
   storyMuteBtn: document.getElementById("story-mute-btn"),
+  storyGridBtn: document.getElementById("story-grid-btn"),
   storyClose: document.getElementById("story-close"),
   storyStage: document.getElementById("story-stage"),
+  storyFeedView: document.getElementById("story-feed-view"),
   storyImg: document.getElementById("story-img"),
   storyVideo: document.getElementById("story-video"),
   storyLoader: document.getElementById("story-loader"),
@@ -2472,8 +2476,8 @@ function bindEvents() {
     }
     if (els.storyModal && !els.storyModal.hidden) {
       if (e.key === "Escape") loadedModules.instagram?.closeStoryHighlight(ctx);
-      else if (e.key === "ArrowLeft") loadedModules.instagram?.stepStoryHighlight(ctx, -1);
-      else if (e.key === "ArrowRight") loadedModules.instagram?.stepStoryHighlight(ctx, 1);
+      else if (!state.storyFeedOpen && e.key === "ArrowLeft") loadedModules.instagram?.stepStoryHighlight(ctx, -1);
+      else if (!state.storyFeedOpen && e.key === "ArrowRight") loadedModules.instagram?.stepStoryHighlight(ctx, 1);
       return;
     }
     if (els.clipModal && !els.clipModal.hidden) {

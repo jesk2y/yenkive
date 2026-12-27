@@ -156,7 +156,7 @@ export function sliceOlderChatLogRange(groups, prevLimit, nextLimit) {
   return { olderGroups, totalCount, hasOlder: startGlobal > 0 };
 }
 
-function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "0:02" } = {}) {
+function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "" } = {}) {
   const pinkAvatarHtml = `
     <span class="setlog-pink-avatar" aria-hidden="true">
       <img src="/assets/instagram-profile.jpg" alt="" decoding="async" />
@@ -209,7 +209,7 @@ function buildChatLogRowsHtml(group, { scope = "setlog", clipBadge = "0:02" } = 
     .join("");
 }
 
-export function buildChatLogGroupsHtml(groups, { scope = "setlog", clipBadge = "0:02" } = {}) {
+export function buildChatLogGroupsHtml(groups, { scope = "setlog", clipBadge = "" } = {}) {
   return groups
     .map((group) => {
       const rowsHtml = buildChatLogRowsHtml(group, { scope, clipBadge });
@@ -256,7 +256,7 @@ export function renderChatLogView({
   getGroups,
   isActiveView,
   scope = "setlog",
-  clipBadge = "0:02",
+  clipBadge = "",
   emptyText = "아직 등록된 기록이 없습니다.",
   emptyEl = null,
   emptyDescEl = null,
@@ -613,7 +613,7 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     isActiveView: () =>
       state.activeTab === "sns" && state.selectedSnsPlatform === "setlog",
     scope: "setlog",
-    clipBadge: "0:02",
+    clipBadge: "",
     emptyText: "아직 등록된 Setlog 기록이 없습니다.",
     emptyEl: els.emptyState,
     emptyDescEl: els.emptyDesc,
