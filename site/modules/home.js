@@ -247,10 +247,12 @@ export function buildHomeCalendarHtml(now = new Date()) {
     .join("");
 
   return `
-    <section
+    <a
+      href="/calendar"
       class="home-calendar-widget${cal.weekCount >= 6 ? " is-six-weeks" : ""}"
       data-kst-date="${escapeHtml(kst.dateKey)}"
-      aria-label="${kst.year}년 ${kst.month}월 ${kst.day}일 ${kst.weekdayKo} 달력"
+      data-home-app="calendar"
+      aria-label="${kst.year}년 ${kst.month}월 ${kst.day}일 ${kst.weekdayKo} 달력 열기"
     >
       <img
         class="home-calendar-frame-img"
@@ -269,7 +271,7 @@ export function buildHomeCalendarHtml(now = new Date()) {
           <div class="home-cal-days">${cellsHtml}</div>
         </div>
       </div>
-    </section>
+    </a>
   `;
 }
 

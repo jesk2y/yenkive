@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#145ea8" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>Calendar - yenkive</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="icon" type="image/png" href="/assets/favicon.png?v=2" />
+    <link rel="shortcut icon" type="image/png" href="/assets/favicon.png?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+    <link
+      rel="stylesheet"
+      as="style"
+      crossorigin
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+    />
+    <link rel="stylesheet" href="/styles/common.css?v=20261218-4" />
+    <link rel="stylesheet" href="/styles/calendar.css?v=20261227-3" />
+    <link rel="modulepreload" href="/modules/calendar.js" />
+  </head>
+  <body class="is-calendar-screen" data-page="calendar">
+    <script src="/theme-init.js"></script>
+    <div class="mobile-shell">
+      <header class="wa-header">
+        <div class="site-brand-bar" id="site-brand-bar">
+          <a href="/" class="site-brand-bar-link" id="brand-home-link" aria-label="홈으로 이동">
+            <img
+              class="site-brand-bar-icon"
+              src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png"
+              alt=""
+              width="17"
+              height="17"
+              decoding="async"
+              draggable="false"
+            />
+            <span class="site-brand-bar-text">yenkive</span>
+          </a>
+        </div>
+        <div id="nav-progress" class="nav-progress" aria-hidden="true"></div>
+      </header>
+
+      <main class="wa-main calendar-wa-main" id="wa-main">
+        <section id="calendar-app" class="cal-app" aria-label="전체 일정 캘린더">
+          <header class="cal-topbar">
+            <a href="/" class="cal-home-btn" aria-label="홈으로 돌아가기">Home</a>
+            <h1 class="cal-topbar-title">Calendar</h1>
+            <span class="cal-topbar-spacer" aria-hidden="true"></span>
+          </header>
+
+          <div class="cal-month-bar">
+            <button
+              type="button"
+              id="cal-prev-month"
+              class="cal-month-nav-btn"
+              aria-label="이전 달"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="cal-month-picker-trigger"
+              class="cal-month-label-btn"
+              aria-label="연도 및 월 선택 열기"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+            >
+              <span id="cal-month-label" class="cal-month-label" aria-live="polite"></span>
+            </button>
+            <button
+              type="button"
+              id="cal-next-month"
+              class="cal-month-nav-btn"
+              aria-label="다음 달"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="cal-grid-section">
+            <div class="cal-dow-row" aria-hidden="true">
+              <span>일</span>
+              <span>월</span>
+              <span>화</span>
+              <span>수</span>
+              <span>목</span>
+              <span>금</span>
+              <span>토</span>
+            </div>
+            <div id="cal-days-grid" class="cal-days-grid" role="grid" aria-label="월간 달력"></div>
+          </div>
+
+          <div class="cal-selected-banner">
+            <span id="cal-selected-date-label" class="cal-selected-date-text"></span>
+          </div>
+
+          <section id="cal-posts-section" class="cal-posts-section" aria-live="polite">
+            <div id="cal-loading-state" class="cal-loading-state" hidden>
+              <div class="ios-spinner sm" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span>
+              </div>
+              <span>포스팅 불러오는 중...</span>
+            </div>
+            <div id="cal-posts-list" class="cal-posts-list"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div
+      id="cal-picker-modal"
+      class="cal-picker-backdrop"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-label="연도 및 월 선택"
+    >
+      <div class="cal-picker-sheet">
+        <div class="cal-picker-toolbar">
+          <button type="button" id="cal-picker-cancel" class="cal-picker-action is-cancel">
+            Cancel
+          </button>
+          <button type="button" id="cal-picker-done" class="cal-picker-action is-done">
+            Done
+          </button>
+        </div>
+        <div class="cal-picker-wheels">
+          <div class="cal-picker-highlight-bar" aria-hidden="true"></div>
+          <div id="cal-picker-months" class="cal-picker-col" role="listbox" aria-label="월 선택"></div>
+          <div id="cal-picker-years" class="cal-picker-col" role="listbox" aria-label="연도 선택"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="site-bottom-chrome-bar" class="site-bottom-chrome-bar" aria-hidden="true"></div>
+
+    <script type="module" src="/modules/calendar.js"></script>
+  </body>
+</html>

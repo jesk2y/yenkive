@@ -138,12 +138,12 @@
 
     <!-- Instagram 릴스 세로형 뷰어 모달 -->
     <div id="reels-modal" class="reels-modal" hidden role="dialog" aria-modal="true" aria-label="Instagram Reels">
-      <button type="button" id="reels-close" class="reels-close-btn" aria-label="릴스 닫기">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M18 6 6 18M6 6l12 12" />
-        </svg>
-      </button>
       <div class="reels-card">
+        <button type="button" id="reels-close" class="reels-close-btn" aria-label="릴스 닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
         <div class="reels-stage" id="reels-stage"></div>
         <div class="reels-overlay-bottom">
           <div class="reels-overlay-meta">
@@ -159,6 +159,12 @@
             <p id="reels-caption" class="reels-caption" hidden></p>
           </div>
           <button type="button" id="reels-mute-btn" class="ig-video-mute-btn reels-mute-btn" data-reels-mute-toggle="1" data-muted="true" aria-label="소리 켜기" aria-pressed="true"></button>
+        </div>
+        <div id="reels-progress-wrap" class="reels-progress-wrap" role="slider" aria-label="영상 재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+          <div class="reels-progress-track">
+            <div id="reels-progress-fill" class="reels-progress-fill"></div>
+            <div id="reels-progress-thumb" class="reels-progress-thumb"></div>
+          </div>
         </div>
       </div>
     </div>

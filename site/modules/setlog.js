@@ -1,4 +1,10 @@
-import { escapeHtml, formatDate, isSafeHttpUrl, resolveCoverImage } from "../shared.js";
+import {
+  escapeHtml,
+  formatDate,
+  isSafeHttpUrl,
+  normalizePostDateSlug,
+  resolveCoverImage,
+} from "../shared.js";
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -26,8 +32,9 @@ export function buildChatLogGroups(docs, { idPrefix = "sl", defaultDateLabel = "
   for (const doc of sorted) {
     const d = doc.data || {};
     const dateLabel = formatDate(d.date) || defaultDateLabel;
+    const dateKey = normalizePostDateSlug(d.date);
     if (!map.has(dateLabel)) {
-      map.set(dateLabel, { id: `${idPrefix}-${dateLabel}`, dateLabel, messages: [] });
+      map.set(dateLabel, { id: `${idPrefix}-${dateLabel}`, dateLabel, dateKey, messages: [] });
     }
     const msgs = map.get(dateLabel).messages;
     const origIdx = msgs.length;
@@ -225,6 +232,23 @@ export function detachChatLogScroll() {
  * - 가장 최근 항목이 맨 아래에 위치하며 진입 시 맨 아래에서 시작
  * - 위로 스크롤 시 pageSize(10) 단위로 과거 기록을 불러오며 스크롤 위치 유지
  */
+export function computeVisibleCountForDate(groups, targetDateKey, defaultPageSize = DEFAULT_PAGE_SIZE) {
+  const targetKey = normalizePostDateSlug(targetDateKey);
+  if (!targetKey || !Array.isArray(groups) || groups.length === 0) {
+    return defaultPageSize;
+  }
+  const idx = groups.findIndex(
+    (g) => (g?.dateKey || normalizePostDateSlug(g?.dateLabel)) === targetKey
+  );
+  if (idx === -1) return defaultPageSize;
+
+  let needed = 0;
+  for (let i = idx; i < groups.length; i += 1) {
+    needed += groups[i]?.messages?.length || 0;
+  }
+  return Math.max(defaultPageSize, needed);
+}
+
 export function renderChatLogView({
   containerEl,
   scrollEl,
@@ -239,6 +263,7 @@ export function renderChatLogView({
   pageSize = DEFAULT_PAGE_SIZE,
   stateRef,
   append = false,
+  targetDateKey = "",
 }) {
   const allGroups = getGroups();
   if (!append && allGroups.length === 0) {
@@ -256,9 +281,14 @@ export function renderChatLogView({
 
   if (emptyEl) emptyEl.hidden = true;
 
+  const normalizedTargetDate = normalizePostDateSlug(targetDateKey);
   const prevVisibleCount = Number(stateRef.visibleCount) || pageSize;
   if (!append) {
-    stateRef.visibleCount = pageSize;
+    stateRef.visibleCount = computeVisibleCountForDate(
+      allGroups,
+      normalizedTargetDate,
+      pageSize
+    );
   }
 
   const prependOlderMessages = (olderGroups, totalCountAfter) => {
@@ -356,13 +386,41 @@ export function renderChatLogView({
 
   detachChatLogScroll();
 
-  let autoPinBottom = true;
+  const targetGroup =
+    !append && normalizedTargetDate
+      ? visibleGroups.find(
+          (g) => (g?.dateKey || normalizePostDateSlug(g?.dateLabel)) === normalizedTargetDate
+        )
+      : null;
+  const hasTargetFocus = Boolean(targetGroup && targetGroup.messages?.length > 0);
+
+  let autoPinBottom = !hasTargetFocus;
   let isLoadingOlder = false;
   let cooldownTimer = null;
   let scrollListenerAttached = false;
   let scrollRafId = null;
+  let focusTimer = null;
   let cachedTotalCount = totalCount;
   let lastScrollTop = Number.POSITIVE_INFINITY;
+
+  const focusTargetBubble = () => {
+    if (cancelled || !hasTargetFocus || !containerEl?.querySelector) return;
+    const firstMsg = targetGroup.messages[0];
+    const msgKey = `${targetGroup.id}:${firstMsg.origIdx}`;
+    const selector = `[data-chatlog-msg="${typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(msgKey) : msgKey}"]`;
+    const rowEl = containerEl.querySelector(selector);
+    if (!rowEl) return;
+    const bubbleEl = rowEl.querySelector(".setlog-bubble, .setlog-media-bubble") || rowEl;
+    bubbleEl.scrollIntoView?.({ block: "center", behavior: "auto" });
+    bubbleEl.classList?.remove("is-chatlog-focus");
+    void bubbleEl.offsetWidth;
+    bubbleEl.classList?.add("is-chatlog-focus");
+    if (focusTimer) clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      bubbleEl.classList?.remove("is-chatlog-focus");
+    }, 2400);
+  };
 
   const processScrollFrame = () => {
     scrollRafId = null;
@@ -440,6 +498,10 @@ export function renderChatLogView({
       clearTimeout(cooldownTimer);
       cooldownTimer = null;
     }
+    if (focusTimer) {
+      clearTimeout(focusTimer);
+      focusTimer = null;
+    }
     if (containerEl?.style) containerEl.style.visibility = "";
     scrollEl?.removeEventListener?.("scroll", handleScroll);
   };
@@ -459,6 +521,7 @@ export function renderChatLogView({
   scrollToBottom();
 
   if (!canDeferReveal) {
+    if (hasTargetFocus) focusTargetBubble();
     return Promise.resolve();
   }
 
@@ -513,6 +576,9 @@ export function renderChatLogView({
           }
           scrollToBottom();
           containerEl.style.visibility = "";
+          if (hasTargetFocus) {
+            focusTargetBubble();
+          }
           if (!scrollListenerAttached) {
             scrollListenerAttached = true;
             scrollEl?.removeEventListener?.("scroll", handleScroll);
@@ -539,6 +605,11 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     els.grid.className = "setlog-view";
   }
 
+  const targetDateKey =
+    typeof window !== "undefined"
+      ? normalizePostDateSlug(new URLSearchParams(window.location.search || "").get("date") || "")
+      : "";
+
   return renderChatLogView({
     containerEl: els.grid,
     scrollEl: els.waMain,
@@ -556,6 +627,7 @@ export function renderSetlogView(ctx, { append = false } = {}) {
     pageSize: PAGE_SIZE,
     stateRef: state,
     append,
+    targetDateKey,
   });
 }
 

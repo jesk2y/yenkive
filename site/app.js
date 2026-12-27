@@ -17,6 +17,7 @@ import {
   loadSiteMenus,
   readCachedMenus,
   resolveCoverImage,
+  tryAutoplayVideoWithSound,
 } from "./shared.js";
 import {
   VIEW_BG_ASSETS,
@@ -1813,7 +1814,7 @@ function renderModalStage() {
     const poster = resolveCoverImage(d);
     els.modalStage.innerHTML = `
       <div class="video-embed-wrap is-direct-video${verticalClass}">
-        <video controls playsinline preload="metadata" ${poster ? `poster="${escapeHtml(poster)}"` : ""}>
+        <video controls autoplay playsinline preload="auto" ${poster ? `poster="${escapeHtml(poster)}"` : ""}>
           <source src="${escapeHtml(d.videoUrl)}" />
         </video>
       </div>
@@ -1827,6 +1828,9 @@ function renderModalStage() {
         }
       });
     }
+    if (videoEl) {
+      tryAutoplayVideoWithSound(videoEl);
+    }
     els.modalThumbs.hidden = true;
     return;
   }
@@ -1837,7 +1841,7 @@ function renderModalStage() {
     els.modalStage.innerHTML = `
       <div class="video-embed-wrap${verticalClass}">
         <iframe
-          src="${escapeHtml(getYouTubeEmbedUrl(ytId))}"
+          src="${escapeHtml(getYouTubeEmbedUrl(ytId, { autoplay: true }))}"
           title="${escapeHtml(d.title || "YouTube Video")}"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           referrerpolicy="strict-origin-when-cross-origin"
@@ -1925,10 +1929,23 @@ function openDocWithSecretCheck(doc) {
   openModal(doc);
 }
 
+function isMinimalVideoDoc(doc) {
+  const d = doc?.data || {};
+  return (
+    state.activeTab === "videos" ||
+    String(d.channel || "").toLowerCase() === "videos" ||
+    String(d.mediaType || "").toLowerCase() === "video" ||
+    Boolean(d.videoUrl)
+  );
+}
+
 function openModal(doc) {
   if (!els.modal) return;
   state.selectedItem = doc;
   state.selectedImageIndex = 0;
+
+  const isMinimalVideo = isMinimalVideoDoc(doc);
+  els.modal.classList.toggle("is-minimal-video-modal", isMinimalVideo);
 
   const d = doc.data || {};
   const cover = resolveCoverImage(d);
@@ -1992,6 +2009,7 @@ function closeModal() {
   state.selectedItem = null;
   if (!els.modal) return;
   els.modal.hidden = true;
+  els.modal.classList.remove("is-minimal-video-modal");
   if (els.modalStage) els.modalStage.innerHTML = "";
   videoWakeLock.sync();
 }
@@ -2483,6 +2501,10 @@ function bindEvents() {
 
 async function openItemFromQuery() {
   const params = new URLSearchParams(window.location.search || "");
+  const storyDate = String(params.get("storyDate") || "").trim();
+  if (storyDate && state.activeTab === "sns" && state.selectedSnsPlatform === "instagram") {
+    loadedModules.instagram?.openStoryHighlightByDate?.(ctx, storyDate);
+  }
   const targetId = String(params.get("item") || "").trim();
   if (!targetId) return;
   let found = getAllKnownVideoById(targetId);

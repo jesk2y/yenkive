@@ -10,6 +10,7 @@ import {
   isSafeHttpUrl,
   isYouTubeShortsUrl,
   normalizeMediaItems,
+  normalizePostDateSlug,
   resolveCoverImage,
   tryAutoplayVideoWithSound,
 } from "../shared.js";
@@ -914,6 +915,10 @@ export function renderInstagramView(ctx, { append = false } = {}) {
       if (!append) {
         els.grid.className = "setlog-view ig-channel-log";
       }
+      const targetDateKey =
+        typeof window !== "undefined"
+          ? normalizePostDateSlug(new URLSearchParams(window.location.search || "").get("date") || "")
+          : "";
       renderChatLogView({
         containerEl: els.grid,
         scrollEl: els.waMain,
@@ -930,6 +935,7 @@ export function renderInstagramView(ctx, { append = false } = {}) {
         pageSize: PAGE_SIZE,
         stateRef: state,
         append,
+        targetDateKey,
       });
     };
 
@@ -1511,6 +1517,20 @@ export function renderStory(ctx) {
   syncStoryPreloadWindow(h.stories, idx);
 }
 
+export function findStoryHighlightByDate(highlights, dateKey) {
+  const targetKey = normalizePostDateSlug(dateKey);
+  if (!targetKey || !Array.isArray(highlights)) return null;
+  for (const h of highlights) {
+    const idx = (h?.stories || []).findIndex(
+      (s) => normalizePostDateSlug(s?.date) === targetKey
+    );
+    if (idx !== -1) {
+      return { highlight: h, index: idx };
+    }
+  }
+  return null;
+}
+
 export function openStoryHighlight(ctx, highlightId) {
   const h = getInstagramHighlights(ctx.getItemsForChannel("instagram")).find(
     (item) => item.id === highlightId
@@ -1520,6 +1540,19 @@ export function openStoryHighlight(ctx, highlightId) {
   ctx.state.storyIndex = 0;
   ctx.els.storyModal.hidden = false;
   renderStory(ctx);
+}
+
+export function openStoryHighlightByDate(ctx, dateKey) {
+  const matched = findStoryHighlightByDate(
+    getInstagramHighlights(ctx.getItemsForChannel("instagram")),
+    dateKey
+  );
+  if (!matched) return false;
+  ctx.state.storyHighlight = matched.highlight;
+  ctx.state.storyIndex = matched.index;
+  ctx.els.storyModal.hidden = false;
+  renderStory(ctx);
+  return true;
 }
 
 export function closeStoryHighlight(ctx) {
@@ -1541,9 +1574,119 @@ export function closeStoryHighlight(ctx) {
 /* =========================================================
    Instagram Reels Viewer Modal (2.png Dark Full-Viewport 9:16 Player)
    ========================================================= */
+let reelsProgressRaf = null;
+let reelsSeeking = false;
+let reelsYtPaused = false;
+let reelsYtDuration = 0;
+let reelsYtCurrentTime = 0;
+let reelsYtMessageCleanup = null;
+
+function getReelsProgressElements() {
+  if (typeof document === "undefined") return {};
+  return {
+    wrap: document.getElementById("reels-progress-wrap"),
+    fill: document.getElementById("reels-progress-fill"),
+    thumb: document.getElementById("reels-progress-thumb"),
+  };
+}
+
+function updateReelsProgressUi(ratio) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const pct = (clamped * 100).toFixed(2);
+  const { wrap, fill, thumb } = getReelsProgressElements();
+  if (fill) fill.style.width = `${pct}%`;
+  if (thumb) thumb.style.left = `${pct}%`;
+  if (wrap) wrap.setAttribute("aria-valuenow", String(Math.round(clamped * 100)));
+}
+
+function stopReelsProgressTracking() {
+  if (reelsProgressRaf !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(reelsProgressRaf);
+  }
+  reelsProgressRaf = null;
+  if (typeof reelsYtMessageCleanup === "function") {
+    reelsYtMessageCleanup();
+    reelsYtMessageCleanup = null;
+  }
+  reelsSeeking = false;
+  reelsYtPaused = false;
+  reelsYtDuration = 0;
+  reelsYtCurrentTime = 0;
+  updateReelsProgressUi(0);
+}
+
+function startReelsProgressTracking(reelsStage) {
+  stopReelsProgressTracking();
+  if (!reelsStage) return;
+
+  const videoEl = reelsStage.querySelector?.("video");
+  if (videoEl) {
+    const syncVideoProgress = () => {
+      if (!reelsSeeking && Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+        updateReelsProgressUi(videoEl.currentTime / videoEl.duration);
+      }
+    };
+    videoEl.addEventListener?.("timeupdate", syncVideoProgress);
+    videoEl.addEventListener?.("loadedmetadata", syncVideoProgress);
+    if (typeof requestAnimationFrame === "function") {
+      const tick = () => {
+        if (!videoEl.isConnected) return;
+        syncVideoProgress();
+        reelsProgressRaf = requestAnimationFrame(tick);
+      };
+      reelsProgressRaf = requestAnimationFrame(tick);
+    }
+    return;
+  }
+
+  const iframe = reelsStage.querySelector?.("iframe[data-ig-yt-embed]");
+  if (iframe && typeof window !== "undefined") {
+    const sendListening = () => {
+      try {
+        iframe.contentWindow?.postMessage(
+          JSON.stringify({ event: "listening", id: "reels-player" }),
+          "*"
+        );
+      } catch {
+        // ignore
+      }
+    };
+    const onMessage = (e) => {
+      if (typeof e.data !== "string" || !e.data.startsWith("{")) return;
+      try {
+        const msg = JSON.parse(e.data);
+        const info = msg?.info;
+        if (!info || typeof info !== "object") return;
+        if (Number.isFinite(info.duration) && info.duration > 0) {
+          reelsYtDuration = info.duration;
+        }
+        if (Number.isFinite(info.currentTime) && info.currentTime >= 0) {
+          reelsYtCurrentTime = info.currentTime;
+        }
+        if (typeof info.playerState === "number") {
+          reelsYtPaused = info.playerState === 2;
+        }
+        if (!reelsSeeking && reelsYtDuration > 0) {
+          updateReelsProgressUi(reelsYtCurrentTime / reelsYtDuration);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("message", onMessage);
+    iframe.addEventListener?.("load", sendListening, { once: true });
+    sendListening();
+    reelsYtMessageCleanup = () => {
+      window.removeEventListener("message", onMessage);
+    };
+  }
+}
+
 export function openReelViewer(ctx, reel) {
   const { els } = ctx;
   if (!reel || !els?.reelsModal) return;
+
+  stopReelsProgressTracking();
 
   const ytId = reel.youtubeId || extractYouTubeId(reel.videoUrl);
   if (els.reelsMuteBtn) {
@@ -1590,6 +1733,7 @@ export function openReelViewer(ctx, reel) {
   }
 
   els.reelsModal.hidden = false;
+  startReelsProgressTracking(els.reelsStage);
 
   if (!ytId && reel.videoUrl && els.reelsStage?.querySelector) {
     const videoEl = els.reelsStage.querySelector("video");
@@ -1603,6 +1747,7 @@ export function openReelViewer(ctx, reel) {
 
 export function closeReelViewer(ctx, { syncUrl = true } = {}) {
   const { state, els, syncUrlPath, navigateBackFromOverlay } = ctx;
+  stopReelsProgressTracking();
   if (els?.reelsModal) {
     els.reelsModal.hidden = true;
   }
@@ -1798,11 +1943,93 @@ export function bindInstagramEvents(ctx) {
     updateStoryMuteIcon(els);
   });
 
-  els.reelsClose?.addEventListener("click", () => closeReelViewer(ctx));
+  els.reelsClose?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeReelViewer(ctx);
+  });
   els.reelsModal?.addEventListener("click", (e) => {
     if (e.target === els.reelsModal) closeReelViewer(ctx);
   });
-  els.reelsMuteBtn?.addEventListener("click", () => {
+  els.reelsMuteBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
     toggleMediaMuteInContainer(els.reelsStage, els.reelsMuteBtn);
   });
+
+  els.reelsStage?.addEventListener("click", (e) => {
+    if (e.target?.closest?.("#reels-progress-wrap, #reels-close, #reels-mute-btn")) return;
+    const videoEl = els.reelsStage.querySelector?.("video");
+    if (videoEl) {
+      if (videoEl.paused) {
+        videoEl.play?.().catch(() => {});
+      } else {
+        videoEl.pause?.();
+      }
+      return;
+    }
+    const iframe = els.reelsStage.querySelector?.("iframe[data-ig-yt-embed]");
+    if (iframe) {
+      reelsYtPaused = !reelsYtPaused;
+      sendYouTubeIframeCommand(iframe, reelsYtPaused ? "pauseVideo" : "playVideo");
+    }
+  });
+
+  const { wrap: progressWrap } = getReelsProgressElements();
+  if (progressWrap) {
+    const computeRatioFromClientX = (clientX) => {
+      const track = progressWrap.querySelector(".reels-progress-track") || progressWrap;
+      const rect = track.getBoundingClientRect();
+      if (!rect.width) return 0;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    };
+
+    const seekToRatio = (ratio) => {
+      updateReelsProgressUi(ratio);
+      const videoEl = els.reelsStage?.querySelector?.("video");
+      if (videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+        videoEl.currentTime = ratio * videoEl.duration;
+        return;
+      }
+      const iframe = els.reelsStage?.querySelector?.("iframe[data-ig-yt-embed]");
+      if (iframe && reelsYtDuration > 0) {
+        const targetSec = ratio * reelsYtDuration;
+        reelsYtCurrentTime = targetSec;
+        sendYouTubeIframeCommand(iframe, "seekTo", [targetSec, true]);
+      }
+    };
+
+    progressWrap.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      reelsSeeking = true;
+      progressWrap.classList.add("is-seeking");
+      progressWrap.setPointerCapture?.(e.pointerId);
+      seekToRatio(computeRatioFromClientX(e.clientX));
+    });
+
+    progressWrap.addEventListener("pointermove", (e) => {
+      e.stopPropagation();
+      if (!reelsSeeking) return;
+      seekToRatio(computeRatioFromClientX(e.clientX));
+    });
+
+    const endSeek = (e) => {
+      e.stopPropagation();
+      if (!reelsSeeking) return;
+      reelsSeeking = false;
+      progressWrap.classList.remove("is-seeking");
+      if (e.pointerId !== undefined) {
+        try {
+          progressWrap.releasePointerCapture?.(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      seekToRatio(computeRatioFromClientX(e.clientX));
+    };
+
+    progressWrap.addEventListener("pointerup", endSeek);
+    progressWrap.addEventListener("pointercancel", endSeek);
+    progressWrap.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+  }
 }

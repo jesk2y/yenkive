@@ -480,8 +480,9 @@ export function getYouTubeThumbnail(videoId) {
   return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
-export function getYouTubeEmbedUrl(videoId) {
-  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`;
+export function getYouTubeEmbedUrl(videoId, { autoplay = false } = {}) {
+  const autoplayParam = autoplay ? "&autoplay=1" : "";
+  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1&modestbranding=1&showinfo=0&iv_load_policy=3${autoplayParam}`;
 }
 
 /**

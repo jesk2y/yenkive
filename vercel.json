@@ -11,7 +11,7 @@
       ]
     },
     {
-      "source": "/(instagram|rednote|setlog|photos|videos|musics|login|admin)(/.*)?",
+      "source": "/(instagram|rednote|setlog|photos|videos|musics|calendar|login|admin)(/.*)?",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]

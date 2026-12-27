@@ -304,12 +304,23 @@ export function unlockVideoCardInDom(ctx, docId) {
 export function handleVideosInteraction(ctx, target) {
   const videoCard = target.closest(".video-item-card");
   if (!videoCard) return false;
-  if (videoCard.classList.contains("is-playing")) return true;
 
   const found = ctx.getAllKnownVideoById(videoCard.dataset.videoId);
   if (!found) return true;
   const isLocked =
     Boolean(found.data?.isSecret) && !ctx.state.unlockedVideoIds.has(found.id);
+
+  if (target.closest(".live-card-meta, .wide-video-meta")) {
+    if (isLocked) {
+      ctx.openSecretVideoModal(found);
+      return true;
+    }
+    stopInlineVideo(ctx);
+    ctx.openModal(found);
+    return true;
+  }
+
+  if (videoCard.classList.contains("is-playing")) return true;
   if (isLocked) {
     ctx.openSecretVideoModal(found);
     return true;
