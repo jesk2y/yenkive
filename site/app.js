@@ -650,6 +650,13 @@ function getActiveSubmenuHeader() {
     if (state.selectedSnsPlatform === "rednote" && state.selectedRnPostId) {
       return { titleHtml: "Rednote", showSort: false };
     }
+    if (state.selectedSnsPlatform === "setlog") {
+      return {
+        titleHtml:
+          '<span class="setlog-title-badge" aria-label="Setlog"><img class="setlog-title-emoji" src="https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/1f98b.png" alt="" width="22" height="22" decoding="async" draggable="false" /></span>',
+        showSort: false,
+      };
+    }
     const sub = (state.menus?.submenus?.sns || []).find(
       (s) => s.id === state.selectedSnsPlatform
     );
@@ -776,12 +783,18 @@ function renderSortButton(direction) {
 const MOBILE_CHROME_MEDIA_QUERY =
   window.__yenkiveTheme?.MOBILE_CHROME_MEDIA_QUERY || "(pointer: coarse)";
 
-function syncMobileThemeChrome({ isHomeScreen = false, isDarkTab = false, isIgChannel = false } = {}) {
+function syncMobileThemeChrome({
+  isHomeScreen = false,
+  isDarkTab = false,
+  isIgChannel = false,
+  isSetlogPage = false,
+} = {}) {
   if (typeof window !== "undefined" && window.__yenkiveTheme?.applyChromeTheme) {
     window.__yenkiveTheme.applyChromeTheme({
       isHomeScreen,
       isDarkTab,
       isIgChannel,
+      isSetlogPage,
     });
   }
 }
@@ -798,8 +811,25 @@ function updateAppBar() {
     Boolean(state.igChannelOpen) &&
     !state.selectedIgPostId &&
     !state.selectedIgReelId;
+  const isSetlogPage =
+    state.activeTab === "sns" && state.selectedSnsPlatform === "setlog";
+  const isSelfiePage =
+    state.activeTab === "photos" && state.selectedAlbumId === "selfie";
+  const isPhotosHome =
+    state.activeTab === "photos" && !state.selectedAlbumId;
+  const isRednotePage =
+    state.activeTab === "sns" && state.selectedSnsPlatform === "rednote";
+  const isInstagramPage =
+    state.activeTab === "sns" &&
+    state.selectedSnsPlatform === "instagram" &&
+    !isIgChannel;
   document.body.classList.toggle("is-home-screen", isHomeScreen);
   document.body.classList.toggle("is-ig-channel", isIgChannel);
+  document.body.classList.toggle("is-setlog-page", isSetlogPage);
+  document.body.classList.toggle("is-selfie-page", isSelfiePage);
+  document.body.classList.toggle("is-photos-home", isPhotosHome);
+  document.body.classList.toggle("is-rednote-page", isRednotePage);
+  document.body.classList.toggle("is-instagram-page", isInstagramPage);
   if (!isHomeScreen) {
     loadedModules.home?.stopHomeCalendarAutoRefresh?.();
   }
@@ -815,7 +845,7 @@ function updateAppBar() {
       : state.activeTab === "videos" || state.activeTab === "musics");
   document.body.classList.toggle("is-dark-theme", isDarkTab);
 
-  syncMobileThemeChrome({ isHomeScreen, isDarkTab, isIgChannel });
+  syncMobileThemeChrome({ isHomeScreen, isDarkTab, isIgChannel, isSetlogPage });
   updateDocumentTitle();
   videoWakeLock.sync();
 
@@ -827,7 +857,7 @@ function updateAppBar() {
 
   const showSnsDivider =
     state.activeTab === "sns" &&
-    ["instagram", "rednote", "setlog"].includes(state.selectedSnsPlatform) &&
+    state.selectedSnsPlatform === "rednote" &&
     !isIgChannel;
   els.waAppbar.hidden = false;
   els.waAppbar.classList.add("has-center-title");

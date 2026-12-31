@@ -30,7 +30,8 @@ import {
   fillFormForEdit,
   getChannelMeta,
   getManageChannelTabs,
-  inferChannelFromDoc,
+  inferManageChannelFromDoc,
+  isInstagramHighlightDoc,
   refreshInstagramHighlightStats,
   removePhotoCategoryFromMenus,
   syncFormForChannel,
@@ -41,7 +42,7 @@ import {
   parseAdminSnapshotFromSearch,
 } from "./admin-modules/admin-nav.js";
 
-const ADMIN_PAGE_SIZE = 10;
+const ADMIN_PAGE_SIZE = 20;
 
 const state = {
   naru: null,
@@ -224,15 +225,19 @@ async function restoreAdminNavSnapshot(snapshot) {
   const mode = snapshot?.mode || "hub";
   if (mode === "write") {
     if (snapshot?.editingId) {
-      let target = state.items.find((it) => it.id === snapshot.editingId);
-      if (!target && state.naru) {
+      let target = null;
+      if (state.naru) {
         try {
-          target = await state.naru.collection(COLLECTION_NAME).get(snapshot.editingId);
+          target = await state.naru.collection(COLLECTION_NAME).get(snapshot.editingId, { noCache: true });
         } catch {
           target = null;
         }
       }
+      if (!target) {
+        target = state.items.find((it) => it.id === snapshot.editingId) || null;
+      }
       if (target) {
+        upsertLocalItem(target);
         await fillFormForEdit(adminCtx, target, { recordHistory: false });
         return;
       }
@@ -623,6 +628,16 @@ function resetToChannelPicker({ recordHistory = false } = {}) {
   }
 }
 
+function upsertLocalItem(doc) {
+  if (!doc?.id) return;
+  const idx = state.items.findIndex((it) => it.id === doc.id);
+  if (idx >= 0) {
+    state.items[idx] = doc;
+  } else {
+    state.items.unshift(doc);
+  }
+}
+
 /* =========================================================
    Item List, Save & Delete
    ========================================================= */
@@ -663,6 +678,47 @@ function updateAdminListSentinel() {
   }
 }
 
+function filterManageDocsByChannel(docs, manageChannel) {
+  const list = (docs || []).filter((doc) => !isSystemDoc(doc));
+  if (manageChannel === "instagram-highlight") {
+    return list.filter((doc) => isInstagramHighlightDoc(doc));
+  }
+  if (manageChannel === "instagram") {
+    return list.filter((doc) => !isInstagramHighlightDoc(doc));
+  }
+  return list;
+}
+
+function getApiChannelForManage(manageChannel) {
+  return manageChannel === "instagram-highlight" ? "instagram" : manageChannel;
+}
+
+async function fetchFilteredManageBatch(collection, channel, startCursor) {
+  const apiChannel = getApiChannelForManage(channel);
+  const collected = [];
+  let cursor = startCursor;
+  let hasMore = false;
+
+  do {
+    const page = await collection.list({
+      size: ADMIN_PAGE_SIZE,
+      after: cursor,
+      channel: apiChannel,
+      noCache: true,
+    });
+    const docs = filterManageDocsByChannel(page.documents || [], channel);
+    collected.push(...docs);
+    cursor = page.nextCursor || undefined;
+    hasMore = Boolean(page.nextCursor);
+  } while (
+    hasMore &&
+    collected.length < ADMIN_PAGE_SIZE &&
+    (channel === "instagram" || channel === "instagram-highlight")
+  );
+
+  return { documents: collected, nextCursor: cursor, hasMore };
+}
+
 async function loadMoreAdminList() {
   if (!state.naru || !state.listHasMore || state.listLoading) return;
   const reqSeq = state.listRequestSeq;
@@ -670,19 +726,15 @@ async function loadMoreAdminList() {
   state.listLoading = true;
   try {
     const collection = state.naru.collection(COLLECTION_NAME);
-    const page = await collection.list({
-      size: ADMIN_PAGE_SIZE,
-      after: state.listCursor,
-      channel,
-    });
+    const page = await fetchFilteredManageBatch(collection, channel, state.listCursor);
     if (reqSeq !== state.listRequestSeq) return;
-    const docs = (page.documents || []).filter((doc) => !isSystemDoc(doc));
+    const docs = page.documents;
     const existingIds = new Set(state.items.map((it) => it.id));
     const fresh = docs.filter((doc) => doc && !existingIds.has(doc.id));
 
     state.items.push(...fresh);
     state.listCursor = page.nextCursor || undefined;
-    state.listHasMore = Boolean(page.nextCursor);
+    state.listHasMore = Boolean(page.hasMore);
 
     els.listCount.textContent = state.listHasMore
       ? `${state.items.length}+`
@@ -726,13 +778,13 @@ async function refreshList() {
   state.listLoading = true;
   try {
     const collection = state.naru.collection(COLLECTION_NAME);
-    const firstPage = await collection.list({ size: ADMIN_PAGE_SIZE, channel });
+    const firstPage = await fetchFilteredManageBatch(collection, channel, undefined);
     if (reqSeq !== state.listRequestSeq) return;
-    const loaded = (firstPage.documents || []).filter((doc) => !isSystemDoc(doc));
+    const loaded = firstPage.documents;
 
     state.items = loaded;
     state.listCursor = firstPage.nextCursor || undefined;
-    state.listHasMore = Boolean(firstPage.nextCursor);
+    state.listHasMore = Boolean(firstPage.hasMore);
     els.listCount.textContent = state.listHasMore
       ? `${loaded.length}+`
       : String(loaded.length);
@@ -852,12 +904,16 @@ async function handleSave(e) {
       const docId =
         state.editingId ||
         generateItemId(payload.date + "-" + String(i).padStart(2, "0") + "-" + Math.random().toString(36).slice(2, 5));
-      await state.admin.collection(COLLECTION_NAME).set(docId, payload);
+      const savedDoc = await state.admin.collection(COLLECTION_NAME).set(docId, payload);
+      upsertLocalItem(savedDoc?.id ? savedDoc : { id: docId, data: payload });
       lastSavedId = docId;
     }
     const lastPayload = payloads[payloads.length - 1];
     const targetUrl = buildPublishedTargetUrl(lastPayload, lastSavedId);
     state.lastActionWasEdit = wasEditing;
+    if (wasEditing) {
+      state.manageChannel = inferManageChannelFromDoc(state, { data: lastPayload });
+    }
     if (state.selectedChannel === "instagram") {
       await refreshInstagramHighlightStats(adminCtx);
     }
@@ -938,16 +994,20 @@ async function enterAdminWorkspace() {
   const initial = parseAdminSnapshotFromSearch(window.location.search || "");
 
   if (initial.mode === "write" && initial.editingId) {
-    let target = state.items.find((it) => it.id === initial.editingId);
-    if (!target && state.naru) {
+    let target = null;
+    if (state.naru) {
       try {
-        target = await state.naru.collection(COLLECTION_NAME).get(initial.editingId);
+        target = await state.naru.collection(COLLECTION_NAME).get(initial.editingId, { noCache: true });
       } catch {
         target = null;
       }
     }
+    if (!target) {
+      target = state.items.find((it) => it.id === initial.editingId) || null;
+    }
     if (target) {
-      state.manageChannel = inferChannelFromDoc(state, target);
+      upsertLocalItem(target);
+      state.manageChannel = inferManageChannelFromDoc(state, target);
       await fillFormForEdit(adminCtx, target, { recordHistory: false });
       adminNav.initEntry({
         mode: "write",
@@ -1238,7 +1298,7 @@ function bindEvents() {
     refreshList();
   });
 
-  els.adminList.addEventListener("click", (e) => {
+  els.adminList.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
     const row = btn.closest(".admin-list-item");
@@ -1246,8 +1306,21 @@ function bindEvents() {
     const docId = row.dataset.id;
 
     if (btn.dataset.action === "edit") {
-      const found = state.items.find((it) => it.id === docId);
-      if (found) fillFormForEdit(adminCtx, found);
+      let found = null;
+      if (state.naru) {
+        try {
+          found = await state.naru.collection(COLLECTION_NAME).get(docId, { noCache: true });
+        } catch {
+          found = null;
+        }
+      }
+      if (!found) {
+        found = state.items.find((it) => it.id === docId) || null;
+      }
+      if (found) {
+        upsertLocalItem(found);
+        await fillFormForEdit(adminCtx, found);
+      }
     } else if (btn.dataset.action === "delete") {
       handleDelete(docId);
     }

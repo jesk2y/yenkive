@@ -221,12 +221,15 @@ export function initInteractionGuards() {
 let cachedBackendClient = null;
 
 async function apiJsonRequest(url, options = {}) {
-  const { method = "GET", body, headers = {} } = options;
+  const { method = "GET", body, headers = {}, cache } = options;
   const fetchOptions = {
     method,
     credentials: "same-origin",
     headers: { ...headers },
   };
+  if (cache) {
+    fetchOptions.cache = cache;
+  }
   if (body !== undefined) {
     fetchOptions.headers["Content-Type"] = "application/json";
     fetchOptions.body = JSON.stringify(body);
@@ -300,14 +303,18 @@ function uploadBlobWithProgress(uploadUrl, file, contentType, onProgress, cacheC
 
 function createCollectionHandle() {
   return {
-    async list({ size = 30, after, channel } = {}) {
+    async list({ size = 30, after, channel, noCache = false } = {}) {
       const params = new URLSearchParams();
       if (size) params.set("size", String(size));
       if (after) params.set("after", String(after));
       if (channel && channel !== "all") params.set("channel", String(channel));
+      if (noCache) params.set("_ts", String(Date.now()));
       const qs = params.toString();
       try {
-        return await apiJsonRequest(`/api/items${qs ? `?${qs}` : ""}`);
+        return await apiJsonRequest(
+          `/api/items${qs ? `?${qs}` : ""}`,
+          noCache ? { cache: "no-store" } : undefined
+        );
       } catch (err) {
         try {
           const res = await fetch("/posts.json");
@@ -338,10 +345,14 @@ function createCollectionHandle() {
         throw err;
       }
     },
-    async get(id) {
+    async get(id, { noCache = false } = {}) {
       const params = new URLSearchParams({ id: String(id) });
+      if (noCache) params.set("_ts", String(Date.now()));
       try {
-        return await apiJsonRequest(`/api/items?${params.toString()}`);
+        return await apiJsonRequest(
+          `/api/items?${params.toString()}`,
+          noCache ? { cache: "no-store" } : undefined
+        );
       } catch (err) {
         if (err?.status === 404) return null;
         throw err;

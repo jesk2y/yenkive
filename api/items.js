@@ -11,7 +11,13 @@ const PUBLIC_READ_CACHE_HEADERS = {
   "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
 };
 
+const NO_STORE_CACHE_HEADERS = {
+  "Cache-Control": "no-store",
+};
+
 async function handleRead(res, params) {
+  const noCache = params.has("_ts") || params.get("nocache") === "1";
+  const cacheHeaders = noCache ? NO_STORE_CACHE_HEADERS : PUBLIC_READ_CACHE_HEADERS;
   const id = params.get("id");
   if (!id) {
     const page = await listItems({
@@ -19,7 +25,7 @@ async function handleRead(res, params) {
       after: params.get("after"),
       channel: params.get("channel"),
     });
-    return sendJson(res, 200, page, PUBLIC_READ_CACHE_HEADERS);
+    return sendJson(res, 200, page, cacheHeaders);
   }
 
   const doc = await getItem(id);
@@ -28,11 +34,11 @@ async function handleRead(res, params) {
       res,
       200,
       { id: "__site_menus__", data: null },
-      PUBLIC_READ_CACHE_HEADERS
+      cacheHeaders
     );
   }
   return doc
-    ? sendJson(res, 200, doc, PUBLIC_READ_CACHE_HEADERS)
+    ? sendJson(res, 200, doc, cacheHeaders)
     : sendJson(res, 404, { error: "항목을 찾을 수 없습니다." });
 }
 

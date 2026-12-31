@@ -2364,16 +2364,59 @@ body.is-dark-theme .modal-actions .btn:hover {
   border-color: #424254;
 }
 
-/* Minimal Pure-Black Video Detail Modal */
+/* Minimal Pure-Black Video Detail Modal (Full-width inside site shell) */
 .modal-backdrop.is-minimal-video-modal {
   background: #000000;
 }
 
-.modal-backdrop.is-minimal-video-modal .modal-dialog {
+.modal-backdrop.is-minimal-video-modal .modal-dialog,
+body.is-dark-theme .modal-dialog {
   position: relative;
+  width: 100%;
+  max-width: var(--shell-width);
   background: #000000;
   background-image: none;
   border: none;
+}
+
+body.is-dark-theme .chat-room-body {
+  padding-inline: 0;
+}
+
+body.is-dark-theme .chat-bubble.incoming,
+body.is-dark-theme .chat-bubble.incoming.has-media {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 0;
+}
+
+body.is-dark-theme .modal-stage,
+.modal-backdrop.is-minimal-video-modal .modal-stage {
+  width: 100%;
+  border-radius: 0;
+}
+
+body.is-dark-theme .video-embed-wrap,
+body.is-dark-theme .video-embed-wrap.vertical,
+.modal-backdrop.is-minimal-video-modal .video-embed-wrap,
+.modal-backdrop.is-minimal-video-modal .video-embed-wrap.vertical {
+  width: 100%;
+  max-width: 100%;
+  max-height: 100dvh;
+}
+
+body.is-dark-theme .video-embed-wrap video,
+.modal-backdrop.is-minimal-video-modal .video-embed-wrap video {
+  width: 100%;
+  max-height: 100dvh;
+}
+
+body.is-dark-theme .bubble-text-wrap,
+body.is-dark-theme .bubble-footer,
+body.is-dark-theme .modal-thumbs,
+body.is-dark-theme .chat-room-footer {
+  padding-inline: 16px;
 }
 
 .modal-backdrop.is-minimal-video-modal .chat-room-header {
@@ -2683,16 +2726,20 @@ body.is-dark-theme .wa-page-title {
 
 body.is-dark-theme .appbar-circle-btn,
 body.is-dark-theme .wa-appbar .icon-btn.appbar-circle-btn {
-  background: rgba(34, 34, 42, 0.88);
-  color: #f4f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: #ffffff;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 body.is-dark-theme .appbar-circle-btn:hover,
 body.is-dark-theme .wa-appbar .icon-btn.appbar-circle-btn:hover {
-  background: rgba(48, 48, 58, 0.94);
+  background: transparent;
+  color: #ffffff;
+  box-shadow: none;
+  opacity: 0.75;
 }
 
 

@@ -17,10 +17,16 @@ export const MANAGE_CHANNEL_TABS = [
   { id: "photos", label: "photos" },
   { id: "rednote", label: "rednote" },
   { id: "instagram", label: "instagram" },
+  { id: "instagram-highlight", label: "instagram highlight" },
   { id: "setlog", label: "setlog" },
   { id: "musics", label: "music" },
   { id: "videos", label: "video" },
 ];
+
+export function isInstagramHighlightDoc(docOrData) {
+  const d = docOrData?.data ? docOrData.data : docOrData || {};
+  return typeof d.igKind === "string" && d.igKind.startsWith("highlight-");
+}
 
 export function getManageChannelTabs(menus) {
   const tabs = MANAGE_CHANNEL_TABS.map((t) => ({ ...t }));
@@ -154,6 +160,14 @@ export function inferChannelFromDoc(state, doc) {
   const customTab = (state.menus?.tabs || []).find((t) => t.id.toLowerCase() === cat);
   if (customTab) return customTab.id;
   return "photos";
+}
+
+export function inferManageChannelFromDoc(state, doc) {
+  const ch = inferChannelFromDoc(state, doc);
+  if (ch === "instagram" && isInstagramHighlightDoc(doc)) {
+    return "instagram-highlight";
+  }
+  return ch;
 }
 
 function showFields(els, visibleKeys) {

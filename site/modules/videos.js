@@ -132,13 +132,11 @@ export function renderVideosChrome(ctx) {
   }
 
   if (els.videosSubnav) {
-    els.videosSubnav.style.gridTemplateColumns = `repeat(${Math.max(1, sections.length)}, minmax(0, 1fr))`;
     els.videosSubnav.innerHTML = sections
       .map((sec) => {
         const active = sec.id === state.videoSubTab;
         return `
           <button type="button" class="videos-subnav-btn${active ? " active" : ""}" data-video-sub="${escapeHtml(sec.id)}" role="tab" aria-selected="${String(active)}">
-            ${getVideoSubIconSvg(sec.id)}
             <span>${escapeHtml(sec.label)}</span>
           </button>
         `;
@@ -169,10 +167,10 @@ function renderVideoCardHtml(doc, layout, unlockedVideoIds) {
     <article class="${layout.cardClass} video-item-card" data-video-id="${escapeHtml(doc.id)}" tabindex="0" role="button">
       <div class="${layout.thumbClass}${isLocked ? " is-secret-thumb" : ""}">
         ${image}
-        <div class="live-play-overlay">${isLocked ? VIDEO_LOCK_SVG : VIDEO_PLAY_SVG}</div>
+        ${isLocked ? `<div class="live-play-overlay">${VIDEO_LOCK_SVG}</div>` : ""}
         ${duration}
+        ${meta}
       </div>
-      ${meta}
     </article>
   `;
 }
@@ -296,7 +294,7 @@ export function unlockVideoCardInDom(ctx, docId) {
     thumb.classList.remove("is-secret-thumb");
     const overlay = thumb.querySelector(".live-play-overlay");
     if (overlay) {
-      overlay.innerHTML = VIDEO_PLAY_SVG;
+      overlay.remove();
     }
   }
 }
@@ -310,21 +308,11 @@ export function handleVideosInteraction(ctx, target) {
   const isLocked =
     Boolean(found.data?.isSecret) && !ctx.state.unlockedVideoIds.has(found.id);
 
-  if (target.closest(".live-card-meta, .wide-video-meta")) {
-    if (isLocked) {
-      ctx.openSecretVideoModal(found);
-      return true;
-    }
-    stopInlineVideo(ctx);
-    ctx.openModal(found);
-    return true;
-  }
-
-  if (videoCard.classList.contains("is-playing")) return true;
   if (isLocked) {
     ctx.openSecretVideoModal(found);
     return true;
   }
-  playVideoCardInline(ctx, videoCard, found);
+  stopInlineVideo(ctx);
+  ctx.openModal(found);
   return true;
 }

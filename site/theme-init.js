@@ -11,6 +11,7 @@
     brandTopBar: "#145ea8",
     homeBottom: "#e5f6fe",
     lightBottom: "#ffffff",
+    setlogBg: "#f5f5f5",
     darkBottom: "#0f0f12",
     modalBlack: "#000000",
     desktopOuter: "#000000",
@@ -82,6 +83,7 @@
       isHomeScreen: Boolean(options.isHomeScreen),
       isDarkTab: Boolean(options.isDarkTab),
       isIgChannel: Boolean(options.isIgChannel),
+      isSetlogPage: Boolean(options.isSetlogPage),
     };
 
     var isLoginPage = lastOptions.isLoginPage;
@@ -89,6 +91,7 @@
     var isHomeScreen = lastOptions.isHomeScreen;
     var isDarkTab = lastOptions.isDarkTab;
     var isIgChannel = lastOptions.isIgChannel;
+    var isSetlogPage = lastOptions.isSetlogPage;
     var isTouchDevice = isTouchMobileDevice();
     var isDarkModalOpen = hasOpenDarkModal();
     var inAppBrowser = isInAppBrowser();
@@ -110,7 +113,9 @@
         ? COLORS.homeBottom
         : isDarkTab || isIgChannel
           ? COLORS.darkBottom
-          : COLORS.lightBottom;
+          : isSetlogPage
+            ? COLORS.setlogBg
+            : COLORS.lightBottom;
 
     var outerBg = !isTouchDevice
       ? COLORS.desktopOuter
@@ -133,6 +138,7 @@
         document.body.classList.toggle("is-home-screen", isHomeScreen);
         document.body.classList.toggle("is-dark-theme", isDarkTab);
         document.body.classList.toggle("is-ig-channel", isIgChannel);
+        document.body.classList.toggle("is-setlog-page", isSetlogPage);
       }
       document.body.classList.toggle("is-dark-modal-open", isDarkModalOpen);
     }
@@ -229,11 +235,16 @@
       lower === "/instagram/channel" ||
       igViewAttr === "channel" ||
       Boolean(document.body && document.body.classList && document.body.classList.contains("is-ig-channel"));
+    var isSetlogPage =
+      pageAttr === "setlog" ||
+      lower === "/setlog" ||
+      Boolean(document.body && document.body.classList && document.body.classList.contains("is-setlog-page"));
 
     applyChromeTheme({
       isHomeScreen: isHomeScreen,
       isDarkTab: isDarkTab,
       isIgChannel: isIgChannel,
+      isSetlogPage: isSetlogPage,
     });
     observeDarkModals();
   }

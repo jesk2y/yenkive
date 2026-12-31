@@ -1,3 +1,80 @@
+/* =========================================================
+   Setlog Page Theme (#F5F5F5 background, 🦋 badge)
+   ========================================================= */
+body.is-setlog-page .mobile-shell,
+body.is-setlog-page .wa-header,
+body.is-setlog-page .wa-main,
+body.is-setlog-page .setlog-view {
+  background: #F5F5F5;
+}
+
+body.is-setlog-page .wa-appbar {
+  background: #F5F5F5;
+  border-bottom: none;
+}
+
+body.is-setlog-page #center-page-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+body.is-setlog-page .setlog-title-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 1px solid #D0D0D5;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+body.is-setlog-page .setlog-title-emoji {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: block;
+}
+
+body.is-setlog-page #nav-back-btn,
+body.is-setlog-page .wa-appbar .icon-btn.appbar-circle-btn#nav-back-btn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: #111111;
+  border: 1px solid #D0D0D5;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.is-setlog-page #nav-back-btn:hover,
+body.is-setlog-page .wa-appbar .icon-btn.appbar-circle-btn#nav-back-btn:hover {
+  background: #FAFAFA;
+  box-shadow: none;
+}
+
+body.is-setlog-page #nav-back-btn:active,
+body.is-setlog-page .wa-appbar .icon-btn.appbar-circle-btn#nav-back-btn:active {
+  transform: scale(0.93);
+  opacity: 0.9;
+}
+
+body.is-setlog-page .setlog-bubble {
+  background: #FFFFFF;
+  color: #191f28;
+}
+
+body.is-setlog-page .setlog-media-bubble {
+  background: #FFFFFF;
+}
+
 #clip-modal.is-setlog-clip {
   position: fixed;
   inset: 0;
