@@ -813,6 +813,7 @@ function updateAppBar() {
     !state.selectedIgReelId;
   const isSetlogPage =
     state.activeTab === "sns" && state.selectedSnsPlatform === "setlog";
+  const isPhotosPage = state.activeTab === "photos";
   const isSelfiePage =
     state.activeTab === "photos" && state.selectedAlbumId === "selfie";
   const isPhotosHome =
@@ -826,6 +827,7 @@ function updateAppBar() {
   document.body.classList.toggle("is-home-screen", isHomeScreen);
   document.body.classList.toggle("is-ig-channel", isIgChannel);
   document.body.classList.toggle("is-setlog-page", isSetlogPage);
+  document.body.classList.toggle("is-photos-page", isPhotosPage);
   document.body.classList.toggle("is-selfie-page", isSelfiePage);
   document.body.classList.toggle("is-photos-home", isPhotosHome);
   document.body.classList.toggle("is-rednote-page", isRednotePage);
