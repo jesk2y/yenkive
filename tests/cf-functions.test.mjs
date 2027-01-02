@@ -121,6 +121,32 @@ describe("Cloudflare Pages Functions auth", () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get("set-cookie") || "", /Max-Age=0/);
   });
+
+  it("rate limits repeated failed login attempts per IP", async () => {
+    const ipHeaders = { "cf-connecting-ip": "203.0.113.77" };
+    for (let i = 0; i < 10; i += 1) {
+      const failRes = await loginHandler({
+        request: makeRequest("https://yenkive.pages.dev/api/auth/login", {
+          method: "POST",
+          headers: ipHeaders,
+          body: { id: TEST_ENV.ADMIN_ID, password: "wrong" },
+        }),
+        env: TEST_ENV,
+      });
+      assert.equal(failRes.status, 401);
+    }
+
+    const blockedRes = await loginHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/auth/login", {
+        method: "POST",
+        headers: ipHeaders,
+        body: { id: TEST_ENV.ADMIN_ID, password: TEST_ENV.ADMIN_PASSWORD },
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(blockedRes.status, 429);
+    assert.ok(Number(blockedRes.headers.get("retry-after")) >= 1);
+  });
 });
 
 describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {

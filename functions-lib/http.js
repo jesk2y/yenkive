@@ -12,6 +12,7 @@ export function jsonResponse(status, payload, extraHeaders = {}) {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
   });
   for (const [key, value] of Object.entries(extraHeaders)) {
     if (value !== undefined && value !== null) {

@@ -5,12 +5,28 @@ import {
   methodNotAllowed,
   readJsonBody,
 } from "../../functions-lib/http.js";
+import {
+  checkRateLimit,
+  clearRateLimit,
+  getClientIp,
+  recordRateLimitFailure,
+} from "../../functions-lib/rate-limit.js";
 
 export async function onRequest(context) {
   const { request, env } = context;
 
   if (request.method !== "POST") {
     return methodNotAllowed(["POST"]);
+  }
+
+  const rateKey = `verify-video:${getClientIp(request)}`;
+  const limit = checkRateLimit(rateKey);
+  if (!limit.allowed) {
+    return jsonResponse(
+      429,
+      { error: "비밀번호 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요." },
+      { "Retry-After": String(limit.retryAfterSec) }
+    );
   }
 
   try {
@@ -31,10 +47,12 @@ export async function onRequest(context) {
     if (d.isSecret) {
       const expected = String(d.secretPassword || "").trim();
       if (!password || !expected || !safeEqual(password, expected)) {
+        recordRateLimitFailure(rateKey);
         return jsonResponse(401, { error: "비밀번호가 올바르지 않습니다." });
       }
     }
 
+    clearRateLimit(rateKey);
     return jsonResponse(200, {
       ok: true,
       videoUrl: d.videoUrl || "",
