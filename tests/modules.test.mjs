@@ -3692,3 +3692,72 @@ describe("mobile browser chrome theme-color, safe-area & double-tap zoom prevent
     assert.ok(!shellClasses.has("is-story-feed-mode"));
   });
 });
+
+describe("videos module list thumbnails", () => {
+  it("renders high-res maxresdefault img thumbnails without initial YouTube iframes", async () => {
+    const { renderVideosView } = await importProjectModule("site/modules/videos.js");
+
+    const grid = { className: "", innerHTML: "" };
+    const ctx = {
+      state: {
+        activeTab: "videos",
+        videoSubTab: "mv",
+        videoSort: "desc",
+        visibleCount: 10,
+        renderedCount: 0,
+        unlockedVideoIds: new Set(),
+        menus: {
+          submenus: {
+            videos: [
+              { id: "lives", label: "lives", vertical: true },
+              { id: "mv", label: "mv", vertical: false },
+            ],
+          },
+        },
+      },
+      els: {
+        activeTagBar: { hidden: false },
+        videosChrome: { hidden: true },
+        videosSubnav: { innerHTML: "" },
+        grid,
+        emptyState: { hidden: false },
+        emptyDesc: { textContent: "" },
+      },
+      getItemsForChannel: () => [
+        {
+          id: "v1",
+          data: {
+            channel: "videos",
+            mediaType: "video",
+            category: "mv",
+            date: "2026-05-01",
+            title: "MV 1",
+            videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            coverUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+          },
+        },
+        {
+          id: "v2",
+          data: {
+            channel: "videos",
+            mediaType: "video",
+            category: "mv",
+            date: "2026-04-01",
+            title: "MV 2",
+            videoUrl: "https://youtu.be/9bZkp7q19f0",
+            coverUrl: "/r2-upload/uploads/photos/custom-cover.jpg",
+          },
+        },
+      ],
+      hasMoreForChannel: () => false,
+      updateInfiniteSentinel: () => {},
+    };
+
+    renderVideosView(ctx);
+
+    assert.doesNotMatch(grid.innerHTML, /<iframe/i);
+    assert.match(grid.innerHTML, /<img src="https:\/\/img\.youtube\.com\/vi\/dQw4w9WgXcQ\/maxresdefault\.jpg"/);
+    assert.match(grid.innerHTML, /data-fallback-src="https:\/\/img\.youtube\.com\/vi\/dQw4w9WgXcQ\/hqdefault\.jpg"/);
+    assert.match(grid.innerHTML, /<img src="\/r2-upload\/uploads\/photos\/custom-cover\.jpg"/);
+  });
+});

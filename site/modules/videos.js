@@ -145,9 +145,26 @@ export function renderVideosChrome(ctx) {
   }
 }
 
+const YOUTUBE_THUMB_URL_RE = /^https?:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\/vi\/[^/]+\//i;
+
+function resolveVideoCardThumb(d) {
+  const ytId = extractYouTubeId(d.videoUrl);
+  const resolved = resolveCoverImage(d);
+  if (ytId && (!resolved || YOUTUBE_THUMB_URL_RE.test(resolved))) {
+    return {
+      src: `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`,
+      fallbackSrc: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`,
+    };
+  }
+  return {
+    src: resolved,
+    fallbackSrc: "",
+  };
+}
+
 function renderVideoCardHtml(doc, layout, unlockedVideoIds) {
   const d = doc.data || {};
-  const cover = resolveCoverImage(d);
+  const { src: cover, fallbackSrc } = resolveVideoCardThumb(d);
   const dateText = formatDate(d.date);
   const videoTitle = d.userTitle || (d.title && !d.title.startsWith("YouTube Video (") ? d.title : "");
   const metaText = videoTitle ? videoTitle : dateText;
@@ -159,8 +176,11 @@ function renderVideoCardHtml(doc, layout, unlockedVideoIds) {
   const meta = metaText
     ? `<div class="${layout.metaClass}"><span class="${layout.subClass}">${escapeHtml(metaText)}</span></div>`
     : "";
+  const fallbackAttrs = fallbackSrc
+    ? ` data-fallback-src="${escapeHtml(fallbackSrc)}" onerror="if(this.dataset.fallbackSrc&amp;&amp;this.src!==this.dataset.fallbackSrc){this.src=this.dataset.fallbackSrc;this.removeAttribute('data-fallback-src');}"`
+    : "";
   const image = cover
-    ? `<img src="${escapeHtml(cover)}" alt="${escapeHtml(d.title || "")}" loading="lazy" decoding="async" />`
+    ? `<img src="${escapeHtml(cover)}"${fallbackAttrs} alt="${escapeHtml(d.title || "")}" loading="lazy" decoding="async" />`
     : "";
 
   return `
