@@ -3,9 +3,13 @@ import { describe, it } from "node:test";
 import { onRequest as loginHandler } from "../functions/api/auth/login.js";
 import { onRequest as logoutHandler } from "../functions/api/auth/logout.js";
 import { onRequest as sessionHandler } from "../functions/api/auth/session.js";
-import { onRequest as itemsHandler } from "../functions/api/items.js";
+import {
+  onRequest as itemsHandler,
+  sanitizePublicDoc,
+} from "../functions/api/items.js";
 import { onRequest as uploadUrlHandler } from "../functions/api/upload-url.js";
 import { onRequest as aiSyncHandler } from "../functions/api/ai-sync.js";
+import { onRequest as verifyVideoHandler } from "../functions/api/verify-video.js";
 import {
   onRequest as middlewareHandler,
   resolveDynamicEntryPath,
@@ -191,13 +195,24 @@ describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {
     );
   });
 
-  it("handles /api/ai-sync fallback timing without API key", async () => {
-    const res = await aiSyncHandler({
+  it("blocks unauthenticated /api/ai-sync and allows authenticated admin fallback timing", async () => {
+    const unauth = await aiSyncHandler({
       request: makeRequest("https://yenkive.pages.dev/api/ai-sync", {
         method: "POST",
         body: { lyrics: ["line 1", "line 2"], durationSec: 90 },
       }),
-      env: {},
+      env: TEST_ENV,
+    });
+    assert.equal(unauth.status, 401);
+
+    const { cookie } = await loginAndGetCookie();
+    const res = await aiSyncHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/ai-sync", {
+        method: "POST",
+        headers: { cookie },
+        body: { lyrics: ["line 1", "line 2"], durationSec: 90 },
+      }),
+      env: TEST_ENV,
     });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("cache-control"), "no-store");
@@ -205,6 +220,71 @@ describe("Cloudflare Pages Functions items & upload-url & ai-sync", () => {
     assert.equal(data.syncData.length, 2);
     assert.equal(data.syncData[0].time, 30);
     assert.equal(data.syncData[1].time, 60);
+  });
+
+  it("strips secretPassword and secret videoUrl from public docs", () => {
+    const secretDoc = {
+      id: "vid-1",
+      data: {
+        channel: "videos",
+        mediaType: "video",
+        isSecret: true,
+        secretPassword: "my-secret-pw",
+        videoUrl: "https://youtu.be/secret123",
+        coverUrl: "https://pub-test.r2.dev/thumb.jpg",
+        mediaItems: [
+          { type: "video", url: "https://pub-test.r2.dev/secret.mp4", thumbUrl: "https://pub-test.r2.dev/thumb.jpg" },
+        ],
+      },
+    };
+    const sanitized = sanitizePublicDoc(secretDoc);
+    assert.equal("secretPassword" in sanitized.data, false);
+    assert.equal("videoUrl" in sanitized.data, false);
+    assert.equal(sanitized.data.coverUrl, "https://pub-test.r2.dev/thumb.jpg");
+    assert.equal("url" in sanitized.data.mediaItems[0], false);
+    assert.equal(sanitized.data.mediaItems[0].thumbUrl, "https://pub-test.r2.dev/thumb.jpg");
+
+    const publicDoc = {
+      id: "vid-2",
+      data: {
+        channel: "videos",
+        mediaType: "video",
+        isSecret: false,
+        secretPassword: "",
+        videoUrl: "https://youtu.be/public123",
+      },
+    };
+    const sanitizedPublic = sanitizePublicDoc(publicDoc);
+    assert.equal("secretPassword" in sanitizedPublic.data, false);
+    assert.equal(sanitizedPublic.data.videoUrl, "https://youtu.be/public123");
+  });
+
+  it("validates /api/verify-video method and input", async () => {
+    const methodRes = await verifyVideoHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/verify-video", {
+        method: "GET",
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(methodRes.status, 405);
+
+    const missingIdRes = await verifyVideoHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/verify-video", {
+        method: "POST",
+        body: { password: "123" },
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(missingIdRes.status, 400);
+
+    const noDbRes = await verifyVideoHandler({
+      request: makeRequest("https://yenkive.pages.dev/api/verify-video", {
+        method: "POST",
+        body: { id: "vid-1", password: "123" },
+      }),
+      env: TEST_ENV,
+    });
+    assert.equal(noDbRes.status, 503);
   });
 
   it("applies Cloudflare edge Cache-Control only to successful public GET /api/items and keeps no-store on auth/writes/errors", async () => {

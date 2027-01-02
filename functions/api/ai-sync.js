@@ -1,3 +1,4 @@
+import { requireAdmin } from "../../functions-lib/auth.js";
 import {
   jsonResponse,
   methodNotAllowed,
@@ -10,6 +11,9 @@ export async function onRequest(context) {
   if (request.method !== "POST") {
     return methodNotAllowed(["POST"]);
   }
+
+  const auth = requireAdmin(request, env);
+  if (auth.response) return auth.response;
 
   try {
     const body = await readJsonBody(request);

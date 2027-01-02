@@ -2437,12 +2437,11 @@ function bindEvents() {
   els.secretModal?.addEventListener("click", (e) => {
     if (e.target === els.secretModal) closeSecretVideoModal();
   });
-  els.secretForm?.addEventListener("submit", (e) => {
+  els.secretForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const doc = state.pendingSecretDoc;
     if (!doc) return;
     const inputPw = els.secretPwInput?.value.trim() || "";
-    const expectedPw = String(doc.data?.secretPassword || "").trim();
 
     if (!inputPw) {
       if (els.secretError) {
@@ -2453,28 +2452,57 @@ function bindEvents() {
       return;
     }
 
-    if (inputPw !== expectedPw) {
+    const submitBtn = els.secretForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const res = await fetch("/api/verify-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: doc.id, password: inputPw }),
+      });
+      const payload = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        if (els.secretError) {
+          els.secretError.textContent =
+            payload?.error || "비밀번호가 올바르지 않습니다.";
+          els.secretError.hidden = false;
+        }
+        if (els.secretPwInput) {
+          els.secretPwInput.value = "";
+          els.secretPwInput.focus();
+        }
+        return;
+      }
+
+      if (doc.data && typeof doc.data === "object") {
+        if (payload.videoUrl) {
+          doc.data.videoUrl = payload.videoUrl;
+        }
+        if (Array.isArray(payload.mediaItems)) {
+          doc.data.mediaItems = payload.mediaItems;
+        }
+      }
+
+      state.unlockedVideoIds.add(doc.id);
+      loadedModules.videos?.unlockVideoCardInDom(ctx, doc.id);
+      closeSecretVideoModal();
+      const unlockedCard = els.grid?.querySelector(
+        `.video-item-card[data-video-id="${CSS.escape(doc.id)}"]`
+      );
+      if (unlockedCard && loadedModules.videos) {
+        loadedModules.videos.playVideoCardInline(ctx, unlockedCard, doc);
+      } else {
+        openModal(doc);
+      }
+    } catch {
       if (els.secretError) {
-        els.secretError.textContent = "비밀번호가 올바르지 않습니다.";
+        els.secretError.textContent = "비밀번호 확인 중 오류가 발생했습니다.";
         els.secretError.hidden = false;
       }
-      if (els.secretPwInput) {
-        els.secretPwInput.value = "";
-        els.secretPwInput.focus();
-      }
-      return;
-    }
-
-    state.unlockedVideoIds.add(doc.id);
-    loadedModules.videos?.unlockVideoCardInDom(ctx, doc.id);
-    closeSecretVideoModal();
-    const unlockedCard = els.grid?.querySelector(
-      `.video-item-card[data-video-id="${CSS.escape(doc.id)}"]`
-    );
-    if (unlockedCard && loadedModules.videos) {
-      loadedModules.videos.playVideoCardInline(ctx, unlockedCard, doc);
-    } else {
-      openModal(doc);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 

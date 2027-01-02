@@ -10,7 +10,7 @@ function sha256(value) {
   return crypto.createHash("sha256").update(String(value)).digest();
 }
 
-function safeEqual(a, b) {
+export function safeEqual(a, b) {
   return crypto.timingSafeEqual(sha256(a), sha256(b));
 }
 
